@@ -1,0 +1,14 @@
+# Service: địa chỉ ổn định cho PostgreSQL trong cluster (postgres:5432)
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels:
+    app: postgres
+spec:
+  type: ClusterIP # chỉ trong cluster; từ máy dùng kubectl port-forward svc/postgres, không mở NodePort
+  selector: # lệch label -> Endpoints trống
+    app: postgres
+  ports:
+    - port: 5432 # port của Service
+      targetPort: 5432 # port của container

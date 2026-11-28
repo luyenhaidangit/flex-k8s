@@ -1,0 +1,14 @@
+# PVC: ổ lưu dữ liệu PostgreSQL. Xóa PVC là mất toàn bộ dữ liệu, không có sao lưu: chỉ xóa khi người vận hành đã xác nhận.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+  labels:
+    app: postgres
+spec:
+  accessModes:
+    - ReadWriteOnce # một node gắn tại một thời điểm; Deployment dùng strategy Recreate
+  # storageClassName bỏ trống: dùng StorageClass mặc định của k3s (local-path), chưa kiểm trên cụm thật.
+  resources:
+    requests:
+      storage: 10Gi # đĩa server 38 GB dùng chung; local-path không ép dung lượng, chỉ là khai báo

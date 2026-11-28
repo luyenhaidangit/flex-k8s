@@ -103,11 +103,38 @@ curl -i http://localhost:30080/             # NodePort trên host; nginx Docker 
 
 Rollback: `kubectl rollout undo deployment/nginx`. Dọn dẹp: `kubectl delete -f manifests/nginx/`.
 
+## PostgreSQL
+
+`manifests/postgres/` dựng **một** PostgreSQL 16 (1 pod, không replica) cho nhiều database; chỉ có database trống, không áp schema hay dữ liệu cũ, không sao lưu (mất PVC `postgres-data` là mất dữ liệu). Đã viết manifest, **chưa triển khai** lên cluster nào.
+
+Thứ tự lần đầu (mật khẩu nguồn ở OpenBao secret `postgres`, thêm khóa theo `flex-environment/mounts/openbao/secrets.list`):
+
+```bash
+bash set-secret.sh postgres-secret POSTGRES_PASSWORD HNX_DB_PASSWORD AUTH_DB_PASSWORD AGENT_DB_PASSWORD   # tạo Secret trước, nếu không Pod kẹt CreateContainerConfigError
+bash restart.sh postgres                                                                                   # apply PVC, Service, NetworkPolicy, Deployment và chờ Ready
+bash scripts/postgres-bootstrap.sh                                                                         # tạo database/role, chạy lại an toàn
+```
+
+| Database | Role sở hữu | Khóa Secret chứa mật khẩu |
+| --- | --- | --- |
+| `flex_exchange_hnx` | `hnx` | `HNX_DB_PASSWORD` |
+| `aspnetidentity` | `aspnetidentity` | `AUTH_DB_PASSWORD` |
+| `agentdb` | `agentdb` | `AGENT_DB_PASSWORD` |
+
+Tài khoản quản trị `postgres` dùng khóa `POSTGRES_PASSWORD`. Ánh xạ khóa OpenBao (secret `postgres`) sang khóa Secret K8s: `admin_password` → `POSTGRES_PASSWORD`, `hnx_db_password` → `HNX_DB_PASSWORD`, `aspnetidentity_db_password` → `AUTH_DB_PASSWORD`, `agentdb_password` → `AGENT_DB_PASSWORD`.
+
+- Kết nối trong cluster: `postgres:5432`. Chỉ pod gắn nhãn `postgres-access: "true"` được vào (NetworkPolicy `postgres-allow-clients`); không có NodePort. Từ máy vận hành: `kubectl port-forward svc/postgres 5432:5432`.
+- Mỗi role chỉ `CONNECT` được database của mình. Đổi mật khẩu: sửa Secret bằng `set-secret.sh` (tự restart Deployment) rồi chạy lại `scripts/postgres-bootstrap.sh` để đồng bộ role.
+- Deployment dùng `strategy: Recreate`: cập nhật có gián đoạn ngắn. Rollback: `kubectl rollout undo deployment/postgres`. **Không xóa PVC** khi chưa xác nhận.
+- Image official tin kết nối loopback; kiểm tra quyền truy cập phải dùng pod thử có nhãn trên, kết nối TCP tới Service, không dùng `kubectl exec ... psql` trong pod postgres.
+- NetworkPolicy và StorageClass `local-path` chưa kiểm chứng trên cluster thật.
+
 ## Cấu trúc
 
 ```text
 manifests/           # Manifest YAML thuần, mỗi app một thư mục, áp dụng bằng kubectl apply -f manifests/<app>/
   nginx/             # <kind>.yaml: configmap, service, deployment
+  postgres/          # pvc, service, deployment, networkpolicy
   flex-api-gateway/  # configmap, service, deployment, networkpolicy
 scripts/             # Script vận hành (non-interactive, fail-fast)
 docs/                # Tài liệu setup và vận hành

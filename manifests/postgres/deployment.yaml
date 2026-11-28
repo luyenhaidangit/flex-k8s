@@ -1,0 +1,86 @@
+# Deployment: đúng 1 bản PostgreSQL (không replica). strategy Recreate để không bao giờ có hai pod cùng ghi một PVC.
+# Chỉ chứa database trống; tạo database/tài khoản bằng scripts/postgres-bootstrap.sh.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  labels:
+    app: postgres
+spec:
+  replicas: 1 # không replica theo spec FR-002; không tăng
+  revisionHistoryLimit: 2 # chỉ giữ 2 ReplicaSet cũ để rollback; không đặt 0 vì mất rollout undo
+  strategy:
+    type: Recreate # dừng pod cũ trước khi tạo pod mới; có gián đoạn ngắn khi cập nhật
+  # Tìm pod theo label; phải khớp template.metadata.labels
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      securityContext:
+        fsGroup: 70 # uid/gid của user postgres trong image alpine; để user này ghi được vào PVC
+      containers:
+        - name: postgres
+          image: postgres:16.16-alpine # ghim version, không dùng latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - "-c"
+            - "shared_buffers=128MB"
+            - "-c"
+            - "max_connections=50"
+          ports:
+            - containerPort: 5432
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata # thư mục con của điểm mount, tránh lỗi lost+found ở gốc volume
+            # Mật khẩu tài khoản quản trị lấy từ Secret tạo bằng set-secret.sh (không commit), xem README.md mục "PostgreSQL".
+            # Thiếu Secret hoặc thiếu key -> Pod kẹt CreateContainerConfigError. Không có giá trị mặc định.
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: POSTGRES_PASSWORD
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          # Image chạy user postgres (uid 70) sau khi entrypoint hạ quyền; đây là lớp siết thêm ở runtime.
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 70
+            runAsGroup: 70
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          # pg_isready qua socket trong container: không phụ thuộc NetworkPolicy; startup cho phép khởi tạo/khôi phục chậm (~120s)
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-U", "postgres"]
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "postgres"]
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "postgres"]
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests: # đảm bảo, dùng để chọn node
+              cpu: "100m"
+              memory: "256Mi"
+            limits: # trần: vượt memory -> OOMKilled; không đặt limit CPU để tránh throttling
+              memory: "1Gi" # ước lượng cho ba database trống, chưa đo; OOMKilled thì nâng
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: postgres-data

@@ -1,0 +1,23 @@
+# NetworkPolicy: PostgreSQL chỉ nhận kết nối từ pod có nhãn postgres-access: "true" (cổng 5432); pod khác trong cluster bị chặn.
+# Chỉ có tác dụng khi CNI enforce NetworkPolicy; kubelet probe và kubectl port-forward đi từ node nên không bị chặn.
+# Pod client mới (flex-auth-service, flex-agent-service...) phải gắn nhãn này mới kết nối được.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-allow-clients
+  labels:
+    app: postgres
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              postgres-access: "true"
+      ports:
+        - protocol: TCP
+          port: 5432 # port của container
