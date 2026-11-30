@@ -1,0 +1,22 @@
+# NetworkPolicy: auth chỉ nhận traffic từ pod gateway (cổng 8080); pod khác trong cluster không gọi thẳng được.
+# Chỉ có tác dụng khi CNI enforce NetworkPolicy; kubelet probe và kubectl port-forward đi từ node nên không bị chặn.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: flex-auth-service-allow-gateway
+  labels:
+    app: flex-auth-service
+spec:
+  podSelector:
+    matchLabels:
+      app: flex-auth-service
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: flex-api-gateway
+      ports:
+        - protocol: TCP
+          port: 8080 # port của container

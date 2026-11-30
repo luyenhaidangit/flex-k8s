@@ -1,4 +1,4 @@
-# ConfigMap: cấu hình nginx của Flex, mount vào container. Giai đoạn phát triển: mọi đường dẫn trả trang "Đang xây dựng".
+# ConfigMap: cấu hình nginx của Flex, mount vào container. "/" chuyển tới giao diện web, /api/ tới gateway, /argocd tới Argo CD.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -76,8 +76,16 @@ data:
             proxy_buffering off;
         }
 
+        # Giao diện web (flex-microfrontend, namespace default). Cùng kiểu /argocd: proxy_pass dùng biến + resolver nên nginx
+        # phân giải tên lúc có request; FE chưa chạy (hoặc đang restart) thì chỉ "/" trả 502, nginx và /api/ vẫn chạy bình thường.
+        # Dấu chấm cuối là bắt buộc, cùng lý do với /api/.
         location / {
-            default_type text/html;
-            return 200 '<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Flex</title></head><body style="font-family:sans-serif;display:grid;place-items:center;min-height:100vh;margin:0"><h1>Đang xây dựng</h1></body></html>';
+            set $frontend_upstream flex-microfrontend.default.svc.cluster.local.;
+            proxy_pass http://$frontend_upstream;
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $forwarded_proto;
         }
     }

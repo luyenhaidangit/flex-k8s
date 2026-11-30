@@ -1,0 +1,18 @@
+# ConfigMap: cấu hình không nhạy cảm, nạp vào container qua envFrom
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flex-auth-service-config
+  labels:
+    app: flex-auth-service
+data:
+  ASPNETCORE_ENVIRONMENT: "Production"
+  Logging__Sinks__Logstash: "false" # chưa có Logstash; 127.0.0.1:5000 trong pod không tồn tại
+  Serilog__MinimumLevel__Default: "Information"
+  JwtSettings__Issuer: "luyenhaidangit"
+  JwtSettings__Audience: "flex"
+  # Admin đầu tiên (BootstrapAdmin__Password nằm trong Secret; thiếu Password thì bỏ qua việc tạo admin).
+  BootstrapAdmin__UserName: "admin"
+  BootstrapAdmin__Email: "admin@flex.local"
+  # RabbitMQ chưa triển khai trong cụm (spec 000046, TQ-004): không đặt khóa RabbitMQ__*, dùng mặc định trong appsettings.json.
+  # Auth vẫn khởi động khi không kết nối được broker; bản ghi outbox ở trạng thái Pending cho tới khi có broker.

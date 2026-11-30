@@ -1,0 +1,14 @@
+# Service: địa chỉ ổn định cho pod auth; gateway gọi http://flex-auth-service:8080 (khớp đích trong yarp.json của flex-api-gateway)
+apiVersion: v1
+kind: Service
+metadata:
+  name: flex-auth-service
+  labels:
+    app: flex-auth-service
+spec:
+  type: ClusterIP # chỉ trong cluster
+  selector: # chọn pod theo label; lệch label -> Endpoints trống
+    app: flex-auth-service
+  ports:
+    - port: 8080 # đúng cổng trong yarp.json nên không phải đổi mã gateway
+      targetPort: 8080 # port của container

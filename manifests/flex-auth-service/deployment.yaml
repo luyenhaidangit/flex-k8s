@@ -1,0 +1,73 @@
+# Deployment: giữ N pod chạy, tự tạo lại khi chết, rolling update khi đổi image
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flex-auth-service
+  labels:
+    app: flex-auth-service
+spec:
+  replicas: 1 # học/test, chưa có người dùng; tăng sau khi đo bằng kubectl top
+  revisionHistoryLimit: 2 # chỉ giữ 2 ReplicaSet cũ để rollback (mặc định 10 làm rối cây Argo CD); không đặt 0 vì mất rollout undo
+  # Tìm pod theo label; phải khớp template.metadata.labels
+  selector:
+    matchLabels:
+      app: flex-auth-service
+  template:
+    metadata:
+      labels:
+        app: flex-auth-service
+        postgres-access: "true" # được NetworkPolicy của PostgreSQL cho phép kết nối cổng 5432
+    spec:
+      containers:
+        - name: flex-auth-service
+          # Ghim version, không dùng latest. Tag này cập nhật theo image Jenkins build (1.0.<BUILD_NUMBER>-dev) trước khi apply.
+          image: luyenhaidangit/flex-auth-service:1.0.0-dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: flex-auth-service-config
+            # Secret tạo lúc deploy bằng set-secret.sh (không commit), xem README.md mục "Triển khai bộ dịch vụ nền tảng".
+            # Thiếu Secret -> Pod kẹt CreateContainerConfigError.
+            - secretRef:
+                name: flex-auth-service-secret
+          # Image đã chạy user không phải root (Dockerfile: USER $APP_UID); đây là lớp siết thêm ở runtime.
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests: # đảm bảo, dùng để chọn node
+              cpu: "50m"
+              memory: "128Mi"
+            limits: # trần: vượt memory -> OOMKilled
+              memory: "320Mi" # ước lượng, chưa đo; OOMKilled thì nâng
+          # Startup: chờ app khởi động xong mới bật liveness/readiness
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 24 # tối đa ~120s để khởi động
+          # Readiness: lỗi -> loại khỏi Service (không restart)
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+            successThreshold: 1
+          # Liveness: lỗi -> restart container
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3

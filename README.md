@@ -2,7 +2,7 @@
 
 Cấu hình môi trường Kubernetes cho Flex platform. Repo này chứa manifest YAML thuần (không dùng Kustomize/Helm) và script vận hành; ngoại lệ duy nhất là `argocd/install/` dùng Kustomize để cài Argo CD bản đã pin version. Mã nguồn service nằm ở các repo riêng.
 
-> Trạng thái: mới khởi tạo khung dự án. Đã có manifest `manifests/nginx/` (ConfigMap + Deployment + Service NodePort `30080`): nginx của Flex, giai đoạn phát triển chỉ trả trang "Đang xây dựng". Chưa apply lên cluster nào.
+> Trạng thái: đã viết manifest cho bộ dịch vụ nền tảng (`nginx`, `flex-api-gateway`, `flex-auth-service`, `flex-microfrontend`) và PostgreSQL; nginx chuyển `/` tới giao diện web, `/api/` tới gateway. Chưa apply lên cluster nào (xem mục "Triển khai bộ dịch vụ nền tảng").
 
 ## Cài công cụ (Ubuntu/WSL2)
 
@@ -129,6 +129,64 @@ Tài khoản quản trị `postgres` dùng khóa `POSTGRES_PASSWORD`. Ánh xạ 
 - Image official tin kết nối loopback; kiểm tra quyền truy cập phải dùng pod thử có nhãn trên, kết nối TCP tới Service, không dùng `kubectl exec ... psql` trong pod postgres.
 - NetworkPolicy và StorageClass `local-path` chưa kiểm chứng trên cluster thật.
 
+## Triển khai bộ dịch vụ nền tảng
+
+Luồng: trình duyệt → nginx Docker (TLS, `flex-environment`) → NodePort `30080` → nginx k8s. Trong nginx k8s, `/` đi tới `flex-microfrontend`, `/api/` tới `flex-api-gateway`, gateway chuyển `/api/auth/**` tới `flex-auth-service` (Service cổng `8080`), auth lưu người dùng ở database `aspnetidentity` của PostgreSQL. Đặc tả: `specs/000046-core-services-bootstrap` ở `flex-workstation`.
+
+**Điều kiện tiên quyết:** PostgreSQL đã chạy và đã có database/role `aspnetidentity` (mục "PostgreSQL"); schema `aspnetidentity` đã áp bằng Liquibase của `flex-database` (`aspnetidentity/changelog`, release `1.2.0` xóa hai tài khoản mẫu `admin`, `admin2`); image `flex-auth-service` và `flex-api-gateway` đã build qua Jenkins (tag `1.0.<BUILD_NUMBER>-dev` ghi vào `image:` của Deployment tương ứng); image `flex-microfrontend` đã build và push (build tay lần đầu, bên dưới).
+
+Thứ tự triển khai (mỗi bước chờ Ready rồi mới sang bước sau):
+
+```bash
+# 1. Secret (giá trị lấy từ biến môi trường, không gõ vào lệnh; nguồn ở OpenBao secret `jwt`, `auth`, `postgres`)
+bash set-secret.sh flex-auth-service-secret ConnectionStrings__DefaultConnection JwtSettings__SecretKey BootstrapAdmin__Password
+bash set-secret.sh flex-api-gateway-secret JwtSettings__SecretKey          # cùng giá trị khóa ký với auth, tối thiểu 32 ký tự
+
+# 2. Dịch vụ (auth trước, gateway sau, giao diện web, nginx cuối)
+bash restart.sh flex-auth-service
+bash restart.sh flex-api-gateway
+bash restart.sh flex-microfrontend
+bash restart.sh nginx
+```
+
+Khóa của `flex-auth-service-secret` (chỉ tên, không ghi giá trị):
+
+| Khóa | Nội dung | Nguồn |
+| --- | --- | --- |
+| `ConnectionStrings__DefaultConnection` | Chuỗi kết nối `Host=postgres;Port=5432;Database=aspnetidentity;Username=aspnetidentity;Password=<mật khẩu>` | Mật khẩu: OpenBao `postgres` / `aspnetidentity_db_password` (cùng giá trị `AUTH_DB_PASSWORD` của `postgres-secret`) |
+| `JwtSettings__SecretKey` | Khóa ký token, tối thiểu 32 ký tự, trùng với gateway | OpenBao `jwt` / `secret_key` |
+| `BootstrapAdmin__Password` | Mật khẩu admin đầu tiên (thiếu khóa này thì auth không tạo admin) | OpenBao `auth` / `bootstrap_admin_password` |
+
+`flex-api-gateway-secret` chỉ có `JwtSettings__SecretKey`. Thêm khóa OpenBao mới bằng job Jenkins `infra/openbao-sync` (khai báo ở `flex-environment/mounts/openbao/secrets.list`), rồi điền giá trị thật ở giao diện OpenBao. Tên admin đầu tiên (`BootstrapAdmin__UserName`, `BootstrapAdmin__Email`) nằm trong `manifests/flex-auth-service/configmap.yaml`. Auth tạo admin khi khởi động nếu chưa có người dùng nào thuộc vai trò `Admin`; chạy lại không tạo trùng và không ghi đè mật khẩu. Tạo lại admin đầu tiên: xóa mọi người dùng thuộc vai trò `Admin` (có sao lưu), đặt lại `BootstrapAdmin__Password` bằng `set-secret.sh` (tự restart auth).
+
+RabbitMQ chưa triển khai trong cluster: auth vẫn khởi động và đăng nhập được, sự kiện đăng nhập nằm ở `outbox_messages` (trạng thái `Pending`) cho tới khi có broker.
+
+Build và đẩy image giao diện web (build tay lần đầu, chưa có Jenkins), chạy trong `flex-microfrontend`:
+
+```bash
+docker build -t luyenhaidangit/flex-microfrontend:1.0.0-dev .
+docker push luyenhaidangit/flex-microfrontend:1.0.0-dev
+```
+
+Kiểm tra tình trạng cả bộ (chỉ đọc):
+
+```bash
+bash scripts/cluster-info.sh                                    # deployment, pod, service
+kubectl get pods -l 'app in (flex-auth-service,flex-api-gateway,flex-microfrontend,nginx)'
+kubectl describe pod -l app=<tên>                               # dịch vụ không khỏe: xem Events và trạng thái probe
+```
+
+Dừng cả bộ (theo thứ tự từ ngoài vào trong) và bật lại (thứ tự ngược lại: auth, gateway, giao diện web, nginx); không xóa PVC `postgres-data`:
+
+```bash
+for d in nginx flex-microfrontend flex-api-gateway flex-auth-service; do kubectl scale deployment/$d --replicas=0; done
+for d in flex-auth-service flex-api-gateway flex-microfrontend nginx; do kubectl scale deployment/$d --replicas=1 && kubectl rollout status deployment/$d; done
+```
+
+Chạy lại `bash restart.sh <app>` là an toàn (apply lặp lại, không tạo trùng dữ liệu). Hồi phục một dịch vụ: `kubectl rollout restart deployment/<tên>`. Rollback: `kubectl rollout undo deployment/<tên>`; nginx thì khôi phục ConfigMap về bản trước rồi `bash restart.sh nginx`.
+
+Nginx dùng biến + `resolver` cho `/` (như `/argocd`): giao diện web chưa chạy hoặc đang restart thì chỉ `/` trả 502, `/api/` và nginx vẫn chạy.
+
 ## Cấu trúc
 
 ```text
@@ -136,6 +194,8 @@ manifests/           # Manifest YAML thuần, mỗi app một thư mục, áp d�
   nginx/             # <kind>.yaml: configmap, service, deployment
   postgres/          # pvc, service, deployment, networkpolicy
   flex-api-gateway/  # configmap, service, deployment, networkpolicy
+  flex-auth-service/ # configmap, service, deployment, networkpolicy
+  flex-microfrontend/ # service, deployment, networkpolicy
 scripts/             # Script vận hành (non-interactive, fail-fast)
 docs/                # Tài liệu setup và vận hành
 ```

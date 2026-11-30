@@ -1,0 +1,57 @@
+# Deployment: giữ N pod chạy, tự tạo lại khi chết, rolling update khi đổi image
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flex-microfrontend
+  labels:
+    app: flex-microfrontend
+spec:
+  replicas: 1 # học/test, chưa có người dùng; tăng sau khi đo bằng kubectl top
+  revisionHistoryLimit: 2 # chỉ giữ 2 ReplicaSet cũ để rollback (mặc định 10 làm rối cây Argo CD); không đặt 0 vì mất rollout undo
+  # Tìm pod theo label; phải khớp template.metadata.labels
+  selector:
+    matchLabels:
+      app: flex-microfrontend
+  template:
+    metadata:
+      labels:
+        app: flex-microfrontend
+    spec:
+      containers:
+        - name: flex-microfrontend
+          image: luyenhaidangit/flex-microfrontend:1.0.0-dev # ghim version, không dùng latest; build tay, xem README.md
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          # Image nginx-unprivileged chạy user nginx (uid 101); đây là lớp siết thêm ở runtime.
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests: # đảm bảo, dùng để chọn node
+              cpu: "20m"
+              memory: "32Mi"
+            limits: # trần: vượt memory -> OOMKilled
+              memory: "128Mi" # ước lượng, chưa đo; OOMKilled thì nâng
+          # Readiness: lỗi -> loại khỏi Service (không restart)
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+            successThreshold: 1
+          # Liveness: lỗi -> restart container
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3

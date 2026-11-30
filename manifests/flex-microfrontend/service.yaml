@@ -1,0 +1,14 @@
+# Service: địa chỉ ổn định cho pod giao diện web; nginx k8s chuyển "/" tới đây
+apiVersion: v1
+kind: Service
+metadata:
+  name: flex-microfrontend
+  labels:
+    app: flex-microfrontend
+spec:
+  type: ClusterIP # chỉ trong cluster
+  selector: # chọn pod theo label; lệch label -> Endpoints trống
+    app: flex-microfrontend
+  ports:
+    - port: 80 # port của Service
+      targetPort: 8080 # port của container (nginx-unprivileged)

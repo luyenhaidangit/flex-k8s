@@ -1,0 +1,22 @@
+# NetworkPolicy: giao diện web chỉ nhận traffic từ pod nginx (cổng 8080); pod khác trong cluster không gọi thẳng được.
+# Chỉ có tác dụng khi CNI enforce NetworkPolicy; kubelet probe và kubectl port-forward đi từ node nên không bị chặn.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: flex-microfrontend-allow-nginx
+  labels:
+    app: flex-microfrontend
+spec:
+  podSelector:
+    matchLabels:
+      app: flex-microfrontend
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: nginx
+      ports:
+        - protocol: TCP
+          port: 8080 # port của container

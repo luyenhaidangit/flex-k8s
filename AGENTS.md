@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`flex-k8s` là repo cấu hình Kubernetes cho Flex platform. Repo này nằm trong `flex-workstation/` và là Git repo độc lập.
+`flex-k8s` là repo cấu hình Kubernetes cho Flex platform. Repo này nằm trong `flex-workstation/` và là Git repo độc lập. Mọi dự án app (gateway, auth, frontend, ...) triển khai ở đây; dịch vụ dùng chung toàn công ty (nginx, Jenkins, OpenBao, ...) nằm ở `flex-environment`.
 
 ## Ngôn ngữ
 
