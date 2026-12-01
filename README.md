@@ -41,7 +41,7 @@ bash argocd/install-argocd.sh                  # apply install + chờ sẵn sà
 
 Patch của Flex: bản non-HA; UI chạy HTTP thuần dưới path `/argocd` (`server.insecure`, `server.rootpath`, `server.basehref`); Service `argocd-server` giữ ClusterIP; tắt dex, notifications và applicationset (`replicas: 0`) cho nhẹ node.
 
-Truy cập: `https://flex.luyenhaidangit.pro/argocd`. Đường đi: Nginx Docker (flex-environment, đã chuyển mọi path vào NodePort `30080`, không cần sửa) → Nginx trong k8s (`manifests/nginx/configmap.yaml`, `location /argocd`) → Service `argocd-server.argocd`. **Chỉ host `flex.luyenhaidangit.pro` được vào `/argocd`; `api.luyenhaidangit.pro` cũng đi vào cùng NodePort nhưng nginx k8s trả 404 theo `Host` (map `$argocd_allowed`). **Thứ tự:** cài Argo CD trước (`install-argocd.sh`), rồi mới `bash restart.sh nginx` để áp route; nginx k8s phân giải tên Service lúc khởi động, thiếu `argocd-server` thì pod nginx mới CrashLoop (rolling update giữ pod cũ phục vụ). Chưa qua Nginx thì dùng `kubectl -n argocd port-forward svc/argocd-server 8080:80` rồi mở `http://localhost:8080/argocd`.
+Truy cập: `https://flex.luyenhaidangit.pro/argocd`. Đường đi: Nginx Docker (flex-environment, đã chuyển mọi path vào NodePort `30080`, không cần sửa) → Nginx trong k8s (`manifests/nginx/configmap.yaml`, `location /argocd`) → Service `argocd-server.argocd`. **Chỉ host `flex.luyenhaidangit.pro` được vào `/argocd`; `api.luyenhaidangit.pro` cũng đi vào cùng NodePort nhưng nginx k8s trả 404 theo `Host` (map `$argocd_allowed`).** **Thứ tự:** cài Argo CD trước (`install-argocd.sh`), rồi mới `bash restart.sh nginx` để áp route; nginx k8s phân giải tên Service lúc khởi động, thiếu `argocd-server` thì pod nginx mới CrashLoop (rolling update giữ pod cũ phục vụ). Chưa qua Nginx thì dùng `kubectl -n argocd port-forward svc/argocd-server 8080:80` rồi mở `http://localhost:8080/argocd`.
 
 Sau khi cài, một lần: lấy mật khẩu admin ban đầu (`kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d`), đăng nhập, đổi mật khẩu rồi xóa secret khởi tạo. Mật khẩu không nằm trong Git. CLI qua Nginx cần `argocd login flex.luyenhaidangit.pro --grpc-web --grpc-web-root-path /argocd`.
 
@@ -85,7 +85,6 @@ bash restart.sh flex-api-gateway                                    # lần đ�
 Lưu ý:
 
 - Khóa phải trùng khóa `flex-auth-service` dùng để ký token, nếu không gateway từ chối mọi token.
-- Lần đầu apply `manifests/flex-api-gateway/` phải có Secret trước, nếu không Pod kẹt `CreateContainerConfigError`: chạy `set-secret.sh` trước `restart.sh`.
 - Kiểm tra tên key (không in giá trị): `kubectl get secret flex-api-gateway-secret -o jsonpath='{.data}' | jq 'keys'`.
 - Không lưu hoặc dán output `kubectl get secret -o yaml`: base64 không phải mã hóa.
 
@@ -200,25 +199,14 @@ scripts/             # Script vận hành (non-interactive, fail-fast)
 docs/                # Tài liệu setup và vận hành
 ```
 
-## Quy ước
-
-- Image luôn pin version/digest cụ thể, không dùng `latest`.
-- Không commit secret, kubeconfig hay credential thật; dùng `.env.example` làm mẫu.
-- Mỗi thay đổi cluster phải có kế hoạch rollback trước khi áp dụng.
-- Mọi Deployment khai báo `revisionHistoryLimit` rõ ràng (hiện là `2`), không dùng mặc định 10.
-
 ## Bài học kinh nghiệm
 
 ### Cây Argo CD hiện quá nhiều ReplicaSet (nginx có 8 `rs`, chỉ 1 cái chạy pod)
 
-- **Hiện tượng:** Deployment `nginx` hiện nhiều ReplicaSet tên `nginx-<hash>`, chỉ 1 cái có pod, các cái còn lại 0 pod.
-- **Nguyên nhân:** mỗi lần đổi `spec.template` (image, env, resources, probe, label/annotation trong template, `kubectl rollout restart`) Deployment tạo ReplicaSet mới, giữ ReplicaSet cũ để rollback. Số lượng giữ tối đa là `spec.revisionHistoryLimit`, mặc định 10. Đây là hành vi bình thường, không phải lỗi.
-- **Không tạo RS mới:** đổi `replicas`, đổi metadata của chính Deployment, đổi `strategy`/`revisionHistoryLimit`. Đổi ngược về cấu hình cũ thì dùng lại RS cũ (cùng hash).
-- **Cách xử lý:** đặt `revisionHistoryLimit` trong manifest rồi sync; K8s tự xoá RS cũ vượt giới hạn. Không xoá RS bằng tay trên Argo CD.
-- **Giá trị khuyến nghị:** dev/test `2`, staging `3`, prod `3–5`. Không đặt `0` vì mất `kubectl rollout undo`. Quá cao (≥10) làm rối cây và tốn object trong etcd. Rollback thật sự nên là `git revert` + sync, nên không cần giữ lịch sử dài ở cluster.
-- **Kiểm tra:** `kubectl rollout history deployment/nginx` (thêm `--revision=N` để xem chi tiết). Nếu RS tăng dù không sửa gì, tìm annotation tự đổi mỗi lần render (`checksum/config`, timestamp) trong template.
+- **Nguyên nhân:** mỗi lần đổi `spec.template` (image, env, probe, `kubectl rollout restart`...) Deployment tạo ReplicaSet mới và giữ bản cũ để rollback, tối đa `revisionHistoryLimit` (mặc định 10). Hành vi bình thường, không phải lỗi.
+- **Xử lý:** đặt `revisionHistoryLimit` trong manifest rồi sync (dev/test `2`, staging `3`, prod `3–5`; không đặt `0` vì mất `rollout undo`). Không xoá RS bằng tay trên Argo CD.
+- **Kiểm tra:** `kubectl rollout history deployment/nginx`. Nếu RS tăng dù không sửa gì, tìm annotation tự đổi mỗi lần render (`checksum/config`, timestamp) trong template.
 
 ## Việc cần quyết định tiếp
 
-- Cluster: k3s 1 node trên server (`flex-environment/setup/04-init-k3s.sh`). Manifest gateway đã chuyển từ `flex-environment/k8s/` sang `manifests/flex-api-gateway/`; JWT key lấy từ Secret `flex-api-gateway-secret` (xem mục "Tạo Secret cho gateway"). `yarp.json` trong image trỏ tới `flex-auth-service`/`host.docker.internal`, chưa có service tương ứng trong cluster nên route `/api/*` sẽ trả 502/503 cho tới khi triển khai các service đó. nginx (`manifests/nginx/`) chuyển `/api/` tới gateway.
 - Danh sách workload cần đưa lên K8s (xem `../flex-environment/docker-compose.*.yml`).
