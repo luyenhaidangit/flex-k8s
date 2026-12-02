@@ -109,7 +109,8 @@ Rollback: `kubectl rollout undo deployment/nginx`. Dọn dẹp: `kubectl delete 
 Thứ tự lần đầu (mật khẩu nguồn ở OpenBao secret `postgres`, thêm khóa theo `flex-environment/mounts/openbao/secrets.list`):
 
 ```bash
-bash set-secret.sh postgres-secret POSTGRES_PASSWORD HNX_DB_PASSWORD AUTH_DB_PASSWORD AGENT_DB_PASSWORD   # tạo Secret trước, nếu không Pod kẹt CreateContainerConfigError
+# Tạo Secret trước, nếu không Pod kẹt CreateContainerConfigError: chạy job Jenkins infra/k8s-secret-sync (mục "Đồng bộ Secret postgres từ OpenBao" bên dưới).
+# Thủ công thay thế: bash set-secret.sh postgres-secret POSTGRES_PASSWORD HNX_DB_PASSWORD AUTH_DB_PASSWORD AGENT_DB_PASSWORD
 bash restart.sh postgres                                                                                   # apply PVC, Service, NetworkPolicy, Deployment và chờ Ready
 bash scripts/postgres-bootstrap.sh                                                                         # tạo database/role, chạy lại an toàn
 ```
@@ -123,10 +124,48 @@ bash scripts/postgres-bootstrap.sh                                              
 Tài khoản quản trị `postgres` dùng khóa `POSTGRES_PASSWORD`. Ánh xạ khóa OpenBao (secret `postgres`) sang khóa Secret K8s: `admin_password` → `POSTGRES_PASSWORD`, `hnx_db_password` → `HNX_DB_PASSWORD`, `aspnetidentity_db_password` → `AUTH_DB_PASSWORD`, `agentdb_password` → `AGENT_DB_PASSWORD`.
 
 - Kết nối trong cluster: `postgres:5432`. Chỉ pod gắn nhãn `postgres-access: "true"` được vào (NetworkPolicy `postgres-allow-clients`); không có NodePort. Từ máy vận hành: `kubectl port-forward svc/postgres 5432:5432`.
-- Mỗi role chỉ `CONNECT` được database của mình. Đổi mật khẩu: sửa Secret bằng `set-secret.sh` (tự restart Deployment) rồi chạy lại `scripts/postgres-bootstrap.sh` để đồng bộ role.
+- Mỗi role chỉ `CONNECT` được database của mình. Đổi mật khẩu: sửa giá trị ở OpenBao rồi chạy job `infra/k8s-secret-sync` với `APPLY` bật (job không khởi động lại Pod), hoặc sửa Secret bằng `set-secret.sh` (tự restart Deployment); sau đó khởi động lại Deployment `postgres` nếu Pod chưa nhận Secret mới và chạy lại `scripts/postgres-bootstrap.sh` để đồng bộ role.
 - Deployment dùng `strategy: Recreate`: cập nhật có gián đoạn ngắn. Rollback: `kubectl rollout undo deployment/postgres`. **Không xóa PVC** khi chưa xác nhận.
 - Image official tin kết nối loopback; kiểm tra quyền truy cập phải dùng pod thử có nhãn trên, kết nối TCP tới Service, không dùng `kubectl exec ... psql` trong pod postgres.
 - NetworkPolicy và StorageClass `local-path` chưa kiểm chứng trên cluster thật.
+
+### Đồng bộ Secret postgres từ OpenBao
+
+Job Jenkins `infra/k8s-secret-sync` (script `flex-environment/jenkins/k8s-secret-sync.sh`) đọc bốn mật khẩu ở OpenBao `flex/postgres` rồi tạo hoặc cập nhật Secret `postgres-secret` trong namespace `default`, theo bảng ánh xạ ở trên (một chiều OpenBao → cụm). Chạy tay, không có lịch:
+
+- `APPLY` tắt (mặc định): chỉ báo từng key `chưa có Secret`, `thiếu key`, `khớp` hoặc `lệch`, không ghi gì.
+- `APPLY` bật: tạo Secret nếu chưa có, hoặc chỉ vá key lệch (key khác trong Secret giữ nguyên). Chạy lại khi đã khớp thì báo "không đổi".
+- Từ chối ghi và nêu tên khóa khi còn `CHANGE_ME`, `REPLACE_ME*`, rỗng hoặc có xuống dòng; không ghi một phần.
+- Job **không** khởi động lại Pod và **không** đổi mật khẩu trong database: Pod đang chạy chỉ nhận Secret mới sau khi bạn khởi động lại, và `scripts/postgres-bootstrap.sh` là bước riêng.
+- Quyền trong cụm: ServiceAccount `jenkins-secret-sync` (`manifests/jenkins-secret-sync/`) chỉ `get/patch/update` Secret `postgres-secret` và `create` Secret trong `default` (Kubernetes không giới hạn `create` theo tên); không có quyền trên Deployment, Pod hay namespace khác.
+
+Tạo kubeconfig cho ServiceAccount (làm một lần, sau khi Sync `manifests/jenkins-secret-sync/`; chạy trên server k3s, không ghi kết quả vào tệp lâu dài hay log):
+
+```bash
+TOKEN="$(kubectl -n default get secret jenkins-secret-sync-token -o jsonpath='{.data.token}' | base64 -d)"
+CA="$(kubectl -n default get secret jenkins-secret-sync-token -o jsonpath='{.data.ca\.crt}')"
+cat <<EOF | base64 -w0; echo
+apiVersion: v1
+kind: Config
+clusters:
+- name: k3s
+  cluster:
+    server: https://host.docker.internal:6443
+    tls-server-name: kubernetes
+    certificate-authority-data: ${CA}
+users:
+- name: jenkins-secret-sync
+  user:
+    token: ${TOKEN}
+contexts:
+- name: jenkins-secret-sync
+  context: {cluster: k3s, user: jenkins-secret-sync, namespace: default}
+current-context: jenkins-secret-sync
+EOF
+unset TOKEN CA
+```
+
+Chuỗi base64 in ra là giá trị của khóa `k3s_sync_kubeconfig` (secret `jenkins`) ở UI OpenBao; dán vào đó rồi xóa màn hình terminal. `host.docker.internal` chỉ phân giải được trong container Jenkins (compose `extra_hosts`), và `tls-server-name: kubernetes` để chứng chỉ API server khớp tên. Thu hồi quyền: xóa Secret `jenkins-secret-sync-token` hoặc ServiceAccount rồi tạo lại và dán kubeconfig mới.
 
 ## Triển khai bộ dịch vụ nền tảng
 

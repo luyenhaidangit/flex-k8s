@@ -1,0 +1,15 @@
+# Quyền tối thiểu của job đồng bộ secret: chỉ Secret, không quyền trên Deployment, Pod hay tài nguyên khác
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: jenkins-secret-sync
+  labels:
+    app: jenkins-secret-sync
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["postgres-secret"] # chỉ đọc và sửa đúng Secret này
+    verbs: ["get", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"] # Kubernetes không giới hạn create theo tên (Secret chưa có thì chưa có tên để khớp); quyền thừa duy nhất, ghi ở plan 000048
