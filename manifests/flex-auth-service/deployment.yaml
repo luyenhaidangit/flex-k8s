@@ -21,7 +21,7 @@ spec:
       containers:
         - name: flex-auth-service
           # Ghim version, không dùng latest. Tag này cập nhật theo image Jenkins build (1.0.<BUILD_NUMBER>-dev) trước khi apply.
-          image: luyenhaidangit/flex-auth-service:1.0.0-dev
+          image: luyenhaidangit/flex-auth-service:1.0.4-dev
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
