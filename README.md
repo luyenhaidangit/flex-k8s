@@ -139,6 +139,8 @@ Job Jenkins `infra/k8s-secret-sync` (script `flex-environment/jenkins/k8s-secret
 - Job **không** khởi động lại Pod và **không** đổi mật khẩu trong database: Pod đang chạy chỉ nhận Secret mới sau khi bạn khởi động lại, và `scripts/postgres-bootstrap.sh` là bước riêng.
 - Quyền trong cụm: ServiceAccount `jenkins-secret-sync` (`manifests/jenkins-secret-sync/`) chỉ `get/patch/update` Secret `postgres-secret` và `create` Secret trong `default` (Kubernetes không giới hạn `create` theo tên); không có quyền trên Deployment, Pod hay namespace khác.
 
+Cách nhanh: trên server k3s chạy `sudo bash scripts/k3s-sync-kubeconfig.sh` trong repo `flex-environment`, script dựng kubeconfig và ghi thẳng vào OpenBao (khối lệnh dưới là bản thủ công tương đương).
+
 Tạo kubeconfig cho ServiceAccount (làm một lần, sau khi Sync `manifests/jenkins-secret-sync/`; chạy trên server k3s, không ghi kết quả vào tệp lâu dài hay log):
 
 ```bash
