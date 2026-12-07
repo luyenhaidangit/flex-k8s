@@ -110,7 +110,7 @@ Thứ tự lần đầu (mật khẩu nguồn ở OpenBao secret `postgres`, th�
 
 ```bash
 # Tạo Secret trước, nếu không Pod kẹt CreateContainerConfigError: chạy job Jenkins infra/k8s-secret-sync (mục "Đồng bộ Secret postgres từ OpenBao" bên dưới).
-# Thủ công thay thế: bash set-secret.sh postgres-secret POSTGRES_PASSWORD HNX_DB_PASSWORD AUTH_DB_PASSWORD AGENT_DB_PASSWORD
+# Thủ công thay thế: bash set-secret.sh postgres-secret POSTGRES_PASSWORD HNX_DB_PASSWORD AUTH_DB_PASSWORD AGENT_DB_PASSWORD FLEX_IDENTITY_DB_PASSWORD
 bash restart.sh postgres                                                                                   # apply PVC, Service, NetworkPolicy, Deployment và chờ Ready
 bash scripts/postgres-bootstrap.sh                                                                         # tạo database/role, chạy lại an toàn
 ```
@@ -120,8 +120,9 @@ bash scripts/postgres-bootstrap.sh                                              
 | `flex_exchange_hnx` | `hnx` | `HNX_DB_PASSWORD` |
 | `aspnetidentity` | `aspnetidentity` | `AUTH_DB_PASSWORD` |
 | `agentdb` | `agentdb` | `AGENT_DB_PASSWORD` |
+| `flex_identity` | `flex_identity` | `FLEX_IDENTITY_DB_PASSWORD` |
 
-Tài khoản quản trị `postgres` dùng khóa `POSTGRES_PASSWORD`. Ánh xạ khóa OpenBao (secret `postgres`) sang khóa Secret K8s: `admin_password` → `POSTGRES_PASSWORD`, `hnx_db_password` → `HNX_DB_PASSWORD`, `aspnetidentity_db_password` → `AUTH_DB_PASSWORD`, `agentdb_password` → `AGENT_DB_PASSWORD`.
+Tài khoản quản trị `postgres` dùng khóa `POSTGRES_PASSWORD`. Ánh xạ khóa OpenBao (secret `postgres`) sang khóa Secret K8s: `admin_password` → `POSTGRES_PASSWORD`, `hnx_db_password` → `HNX_DB_PASSWORD`, `aspnetidentity_db_password` → `AUTH_DB_PASSWORD`, `agentdb_password` → `AGENT_DB_PASSWORD`, `flex_identity_db_password` → `FLEX_IDENTITY_DB_PASSWORD`.
 
 - Kết nối trong cluster: `postgres:5432`. Chỉ pod gắn nhãn `postgres-access: "true"` được vào (NetworkPolicy `postgres-allow-clients`); không có NodePort. Từ máy vận hành: `kubectl port-forward svc/postgres 5432:5432`.
 - Mỗi role chỉ `CONNECT` được database của mình. Đổi mật khẩu: sửa giá trị ở OpenBao rồi chạy job `infra/k8s-secret-sync` với `APPLY` bật (job không khởi động lại Pod), hoặc sửa Secret bằng `set-secret.sh` (tự restart Deployment); sau đó khởi động lại Deployment `postgres` nếu Pod chưa nhận Secret mới và chạy lại `scripts/postgres-bootstrap.sh` để đồng bộ role.
@@ -131,7 +132,7 @@ Tài khoản quản trị `postgres` dùng khóa `POSTGRES_PASSWORD`. Ánh xạ 
 
 ### Đồng bộ Secret postgres từ OpenBao
 
-Job Jenkins `infra/k8s-secret-sync` (script `flex-environment/jenkins/k8s-secret-sync.sh`) đọc bốn mật khẩu ở OpenBao `flex/postgres` rồi tạo hoặc cập nhật Secret `postgres-secret` trong namespace `default`, theo bảng ánh xạ ở trên (một chiều OpenBao → cụm). Chạy tay, không có lịch:
+Job Jenkins `infra/k8s-secret-sync` (script `flex-environment/jenkins/k8s-secret-sync.sh`) đọc các khóa mật khẩu được khai báo trong bảng ở trên từ OpenBao `flex/postgres` rồi tạo hoặc cập nhật Secret `postgres-secret` trong namespace `default` (một chiều OpenBao → cụm). Chạy tay, không có lịch:
 
 - `APPLY` tắt (mặc định): chỉ báo từng key `chưa có Secret`, `thiếu key`, `khớp` hoặc `lệch`, không ghi gì.
 - `APPLY` bật: tạo Secret nếu chưa có, hoặc chỉ vá key lệch (key khác trong Secret giữ nguyên). Chạy lại khi đã khớp thì báo "không đổi".

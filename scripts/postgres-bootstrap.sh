@@ -4,7 +4,7 @@
 # Cách dùng:
 #   bash scripts/postgres-bootstrap.sh
 #   PG_SECRET=<tên-secret> bash scripts/postgres-bootstrap.sh   # chỉ để thử; mặc định postgres-secret
-# - Mật khẩu đọc từ Secret (key POSTGRES_PASSWORD, HNX_DB_PASSWORD, AUTH_DB_PASSWORD, AGENT_DB_PASSWORD), tạo bằng set-secret.sh.
+# - Mật khẩu đọc từ Secret (key POSTGRES_PASSWORD, HNX_DB_PASSWORD, AUTH_DB_PASSWORD, AGENT_DB_PASSWORD, FLEX_IDENTITY_DB_PASSWORD), tạo bằng set-secret.sh.
 # - Thiếu hoặc rỗng key nào thì dừng trước khi đổi bất cứ thứ gì; không có mật khẩu mặc định.
 # - Mật khẩu đi qua stdin vào biến môi trường trong container, không nằm trong tham số lệnh và không được in ra.
 # - Mỗi bước in một dòng nhật ký: <thời điểm UTC> <bước> <kết quả> (không chứa mật khẩu).
@@ -20,6 +20,7 @@ DATABASES=(
   "flex_exchange_hnx hnx HNX_DB_PASSWORD"
   "aspnetidentity aspnetidentity AUTH_DB_PASSWORD"
   "agentdb agentdb AGENT_DB_PASSWORD"
+  "flex_identity flex_identity FLEX_IDENTITY_DB_PASSWORD"
 )
 ADMIN_KEY="POSTGRES_PASSWORD"
 NAME_PATTERN='^[a-z_][a-z0-9_]*$' # tên database/role hợp lệ (chữ thường, số, gạch dưới)
