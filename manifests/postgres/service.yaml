@@ -6,9 +6,27 @@ metadata:
   labels:
     app: postgres
 spec:
-  type: ClusterIP # chỉ trong cluster; từ máy dùng kubectl port-forward svc/postgres, không mở NodePort
+  type: ClusterIP # chỉ trong cluster; truy cập từ máy dev dùng Service postgres-external bên dưới hoặc kubectl port-forward svc/postgres
   selector: # lệch label -> Endpoints trống
     app: postgres
   ports:
     - port: 5432 # port của Service
       targetPort: 5432 # port của container
+---
+# Service: endpoint cố định cho máy dev (DataGrip, app chạy local) tới PostgreSQL qua <IP-server>:30432.
+# NetworkPolicy không lọc được traffic vào NodePort từ ngoài; firewall host phải chỉ cho IP/VPN được phép vào 30432, không mở ra Internet.
+# Image postgres mặc định không bật TLS: không để cổng này đi qua Internet khi chưa có TLS (dùng VPN hoặc SSH tunnel).
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-external
+  labels:
+    app: postgres
+spec:
+  type: NodePort
+  selector: # lệch label -> Endpoints trống
+    app: postgres
+  ports:
+    - port: 5432 # port của Service
+      targetPort: 5432 # port của container
+      nodePort: 30432 # cổng trên host (dải 30000-32767); không mở ra Internet
