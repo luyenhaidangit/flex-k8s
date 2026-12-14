@@ -124,7 +124,7 @@ bash scripts/postgres-bootstrap.sh                                              
 
 Tài khoản quản trị `postgres` dùng khóa `POSTGRES_PASSWORD`. Ánh xạ khóa OpenBao (secret `postgres`) sang khóa Secret K8s: `admin_password` → `POSTGRES_PASSWORD`, `hnx_db_password` → `HNX_DB_PASSWORD`, `aspnetidentity_db_password` → `AUTH_DB_PASSWORD`, `agentdb_password` → `AGENT_DB_PASSWORD`, `flex_identity_db_password` → `FLEX_IDENTITY_DB_PASSWORD`.
 
-- Kết nối trong cluster: `postgres:5432`. Chỉ pod gắn nhãn `postgres-access: "true"` được vào (NetworkPolicy `postgres-allow-clients`). Từ máy dev (DataGrip, app chạy local): endpoint cố định `<IP-server>:30432` qua Service `postgres-external` (NodePort). NetworkPolicy không lọc được NodePort từ ngoài, nên firewall host phải chỉ cho IP/VPN được phép vào cổng `30432` (kiểm tra từ máy khác: `nc -zv -w 5 <IP-server> 30432` phải `timed out` với IP không được phép). Image postgres chưa bật TLS: không để cổng này đi qua Internet, dùng VPN hoặc SSH tunnel cho tới khi có TLS. Debug đột xuất vẫn dùng được `kubectl port-forward svc/postgres 5432:5432`.
+- Kết nối trong cluster: `postgres:5432`. Chỉ pod gắn nhãn `postgres-access: "true"` được vào (NetworkPolicy `postgres-allow-clients`). Từ máy dev (DataGrip, app chạy local): endpoint cố định `<IP-server>:30432` qua Service `postgres-nodeport` (NodePort). NetworkPolicy không lọc được NodePort từ ngoài, nên firewall host phải chỉ cho IP/VPN được phép vào cổng `30432` (kiểm tra từ máy khác: `nc -zv -w 5 <IP-server> 30432` phải `timed out` với IP không được phép). Image postgres chưa bật TLS: không để cổng này đi qua Internet, dùng VPN hoặc SSH tunnel cho tới khi có TLS. Debug đột xuất vẫn dùng được `kubectl port-forward svc/postgres 5432:5432`.
 - Mỗi role chỉ `CONNECT` được database của mình. Đổi mật khẩu: sửa giá trị ở OpenBao rồi chạy job `infra/k8s-secret-sync` với `APPLY` bật (job không khởi động lại Pod), hoặc sửa Secret bằng `set-secret.sh` (tự restart Deployment); sau đó khởi động lại Deployment `postgres` nếu Pod chưa nhận Secret mới và chạy lại `scripts/postgres-bootstrap.sh` để đồng bộ role.
 - Deployment dùng `strategy: Recreate`: cập nhật có gián đoạn ngắn. Rollback: `kubectl rollout undo deployment/postgres`. **Không xóa PVC** khi chưa xác nhận.
 - Image official tin kết nối loopback; kiểm tra quyền truy cập phải dùng pod thử có nhãn trên, kết nối TCP tới Service, không dùng `kubectl exec ... psql` trong pod postgres.
@@ -227,6 +227,15 @@ for d in flex-auth-service flex-api-gateway flex-microfrontend nginx; do kubectl
 Chạy lại `bash restart.sh <app>` là an toàn (apply lặp lại, không tạo trùng dữ liệu). Hồi phục một dịch vụ: `kubectl rollout restart deployment/<tên>`. Rollback: `kubectl rollout undo deployment/<tên>`; nginx thì khôi phục ConfigMap về bản trước rồi `bash restart.sh nginx`.
 
 Nginx dùng biến + `resolver` cho `/` (như `/argocd`): giao diện web chưa chạy hoặc đang restart thì chỉ `/` trả 502, `/api/` và nginx vẫn chạy.
+
+## NodePort đã dùng
+
+Mỗi NodePort mở thêm một cổng trên node; mở thêm cổng phải hỏi chủ repo và có firewall allowlist. Ghi vào bảng khi thêm để không trùng. Quy ước hiện có: `30` + ba chữ số cuối của cổng gốc (đệm số 0), dải hợp lệ 30000-32767.
+
+| NodePort | Service | Mục đích | Firewall |
+| --- | --- | --- | --- |
+| `30080` | `nginx` | nginx Docker (flex-environment) proxy tới nginx k8s | Không cho Internet vào |
+| `30432` | `postgres-nodeport` | PostgreSQL cho máy dev (DataGrip, app local) | Chỉ IP/VPN được phép |
 
 ## Cấu trúc
 

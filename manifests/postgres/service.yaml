@@ -6,7 +6,7 @@ metadata:
   labels:
     app: postgres
 spec:
-  type: ClusterIP # chỉ trong cluster; truy cập từ máy dev dùng Service postgres-external bên dưới hoặc kubectl port-forward svc/postgres
+  type: ClusterIP # chỉ trong cluster; truy cập từ máy dev dùng Service postgres-nodeport bên dưới hoặc kubectl port-forward svc/postgres
   selector: # lệch label -> Endpoints trống
     app: postgres
   ports:
@@ -19,7 +19,7 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: postgres-external
+  name: postgres-nodeport
   labels:
     app: postgres
 spec:
@@ -29,4 +29,4 @@ spec:
   ports:
     - port: 5432 # port của Service
       targetPort: 5432 # port của container
-      nodePort: 30432 # cổng trên host (dải 30000-32767); không mở ra Internet
+      nodePort: 30432 # cổng trên host (dải 30000-32767); firewall phải chặn Internet
