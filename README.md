@@ -121,6 +121,9 @@ bash scripts/postgres-bootstrap.sh                                              
 | `aspnetidentity` | `aspnetidentity` | `AUTH_DB_PASSWORD` |
 | `agentdb` | `agentdb` | `AGENT_DB_PASSWORD` |
 | `flex_identity` | `flex_identity` | `FLEX_IDENTITY_DB_PASSWORD` |
+| `flex_core` | `flex_core_migrator` | `FLEX_CORE_DB_PASSWORD` |
+
+Để cấp phát riêng `flex_core`, đặt khóa `flex_core_db_password` ở OpenBao `flex/postgres`. Chạy `common/k8s-secret-sync` với `INCLUDE_FLEX_CORE` và `APPLY`, sau đó chạy `bash scripts/postgres-bootstrap.sh --flex-core` trên context đã xác nhận. Chế độ này giữ nguyên mật khẩu của role đã tồn tại. Việc thay mật khẩu sau này cần cập nhật cả role và nguồn OpenBao.
 
 Tài khoản quản trị `postgres` dùng khóa `POSTGRES_PASSWORD`. Ánh xạ khóa OpenBao (secret `postgres`) sang khóa Secret K8s: `admin_password` → `POSTGRES_PASSWORD`, `hnx_db_password` → `HNX_DB_PASSWORD`, `aspnetidentity_db_password` → `AUTH_DB_PASSWORD`, `agentdb_password` → `AGENT_DB_PASSWORD`, `flex_identity_db_password` → `FLEX_IDENTITY_DB_PASSWORD`.
 

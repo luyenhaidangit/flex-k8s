@@ -23,6 +23,15 @@ DATABASES=(
   "flex_identity flex_identity FLEX_IDENTITY_DB_PASSWORD"
 )
 ADMIN_KEY="POSTGRES_PASSWORD"
+CORE_ONLY=false
+case "${1:-}" in
+  "") ;;
+  --flex-core)
+    CORE_ONLY=true
+    DATABASES=("flex_core flex_core_migrator FLEX_CORE_DB_PASSWORD")
+    ;;
+  *) echo "Cách dùng: bash scripts/postgres-bootstrap.sh [--flex-core]" >&2; exit 1 ;;
+esac
 NAME_PATTERN='^[a-z_][a-z0-9_]*$' # tên database/role hợp lệ (chữ thường, số, gạch dưới)
 
 log() { printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2"; }
@@ -68,15 +77,45 @@ run_sql() {
 }
 
 # Đồng bộ mật khẩu tài khoản quản trị theo Secret (POSTGRES_PASSWORD chỉ có tác dụng ở lần khởi tạo đầu của image).
+if [ "$CORE_ONLY" = false ]; then
 run_sql "postgres" "postgres" "$ADMIN_KEY" "$(cat <<'SQL'
 \getenv pw PW
 SELECT format('ALTER ROLE %I PASSWORD %L', :'dbuser', :'pw') \gexec
 SQL
 )"
 log "role:postgres" "đồng bộ mật khẩu quản trị"
+fi
 
 for entry in "${DATABASES[@]}"; do
   read -r db user key <<<"$entry"
+  if [ "$CORE_ONLY" = true ]; then
+    run_sql "$db" "$user" "$key" "$(cat <<'SQL'
+\getenv pw PW
+SELECT pg_advisory_lock(946201, 1);
+SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'dbuser', :'pw')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'dbuser') \gexec
+SELECT NOT EXISTS (
+  SELECT FROM pg_roles
+  WHERE rolname = :'dbuser' AND (NOT rolcanlogin OR rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
+) AND NOT EXISTS (
+  SELECT FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname = :'dbuser'
+) AND NOT EXISTS (
+  SELECT FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba
+  WHERE d.datname = :'dbname' AND r.rolname <> :'dbuser'
+) AS compatible \gset
+\if :compatible
+\else
+\echo Database hoặc role có quyền sở hữu không khớp với bootstrap flex_core.
+SELECT 1/0;
+\endif
+SELECT format('CREATE DATABASE %I OWNER %I', :'dbname', :'dbuser')
+WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'dbname') \gexec
+SELECT format('REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC', :'dbname') \gexec
+SQL
+)"
+    log "database:$db" "đã xác minh owner và quyền kết nối"
+    continue
+  fi
   run_sql "$db" "$user" "$key" "$(cat <<'SQL'
 \getenv pw PW
 SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'dbuser', :'pw')
