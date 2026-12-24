@@ -30,6 +30,7 @@ Chi tiết vận hành từng dịch vụ nằm trong `README.md`.
 - Mỗi thay đổi cluster phải có kế hoạch rollback trước khi áp dụng.
 - Phân biệt rõ "đã viết manifest" với "đã triển khai".
 - Khi đổi cấu trúc hoặc lệnh vận hành, cập nhật `README.md`/`docs/`.
+- Giữ `.github/workflows/database-ci.yml` lọc đúng `paths:` (`manifests/postgres/deployment.yaml`, `.github/workflows/database-ci.yml`) và gọi `database/flex-database-ci` qua `/buildWithParameters` kèm `TRIGGER_REPO` và `TRIGGER_COMMIT`.
 - Sau khi tạo hoặc sửa `*.sh`: `git add --chmod=+x <file>`, kiểm tra `git ls-files -s <file>` phải là `100755` (Git trên Windows không lưu quyền thực thi).
 
 ## Hỏi trước khi làm
