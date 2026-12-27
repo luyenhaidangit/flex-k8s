@@ -1,0 +1,32 @@
+# SQL tạo role flex_auth_app trên flex_core, đồng bộ mật khẩu và cấp quyền chỉ đọc/ghi dữ liệu. Chạy lại nhiều lần an toàn.
+# Không đổi bảng; schema do pipeline của flex-database quản lý.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flex-auth-db-access
+  labels:
+    app: flex-auth-db
+data:
+  access.sql: |
+    \set ON_ERROR_STOP on
+    \getenv app_password APP_DB_PASSWORD
+    -- Lệnh lỗi có thể chứa mật khẩu: không cho PostgreSQL ghi câu lệnh vào log.
+    SET log_statement = 'none';
+    SET log_min_error_statement = 'panic';
+    SET log_min_duration_statement = -1;
+    SET lock_timeout = '10s';
+    BEGIN;
+    SELECT 'CREATE ROLE flex_auth_app LOGIN'
+    WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'flex_auth_app') \gexec
+    ALTER ROLE flex_auth_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'app_password';
+    GRANT CONNECT ON DATABASE flex_core TO flex_auth_app;
+    GRANT USAGE ON SCHEMA public TO flex_auth_app;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO flex_auth_app;
+    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO flex_auth_app;
+    -- Bảng và sequence mà migration tạo sau này cũng có quyền ngay, không phải chờ lượt chạy kế tiếp.
+    ALTER DEFAULT PRIVILEGES FOR ROLE flex_core_migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO flex_auth_app;
+    ALTER DEFAULT PRIVILEGES FOR ROLE flex_core_migrator IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO flex_auth_app;
+    -- Lịch sử migration là của Liquibase; cùng transaction nên không có lúc nào role này đọc ghi được.
+    SELECT format('REVOKE ALL ON public.%I FROM flex_auth_app', tablename)
+    FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('databasechangelog', 'databasechangeloglock') \gexec
+    COMMIT;

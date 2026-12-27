@@ -1,0 +1,117 @@
+name: Deploy dev
+# Triển khai một ứng dụng lên dev: ghi tag vào manifest, Argo CD tự đồng bộ, kiểm tra qua URL công khai, không đạt thì trả lại tag cũ.
+# CI của repo ứng dụng gọi với source=ci. Quay lại bản cũ: Run workflow, chọn app và nhập tag cũ (source=manual).
+run-name: "${{ inputs.app }} ${{ inputs.tag }} (${{ inputs.source }})"
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Ứng dụng
+        required: true
+        type: choice
+        options: [flex-auth-service, flex-api-gateway, flex-microfrontend]
+      tag:
+        description: Tag image, dạng sha-<12 ký tự commit>
+        required: true
+        type: string
+      source:
+        description: manual khi người chạy; ci dành cho workflow phát hành
+        required: true
+        default: manual
+        type: choice
+        options: [manual, ci]
+      seq:
+        description: Số thứ tự lượt phát hành (chỉ dùng với ci)
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+# Mỗi ứng dụng một lượt tại một thời điểm; không hủy lượt đang chạy để không bỏ dở bước trả lại tag cũ.
+concurrency:
+  group: deploy-${{ inputs.app }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Triển khai dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APP: ${{ inputs.app }}
+      TAG: ${{ inputs.tag }}
+      SOURCE: ${{ inputs.source }}
+      SEQ: ${{ inputs.seq }}
+      RELEASE_ACTOR: ${{ github.actor }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Kiểm tra đầu vào
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^sha-[0-9a-f]{12}$ ]] || { echo "::error::Tag phải có dạng sha-<12 ký tự hex>."; exit 1; }
+          if [ "$SOURCE" = ci ]; then
+            [[ "$SEQ" =~ ^[1-9][0-9]{0,9}$ ]] || { echo "::error::source=ci cần seq là số nguyên dương."; exit 1; }
+          fi
+          status="$(curl -s -o /dev/null -w '%{http_code}' --retry 3 --max-time 20 "https://hub.docker.com/v2/repositories/luyenhaidangit/$APP/tags/$TAG")"
+          [ "$status" = 200 ] || { echo "::error::Không thấy image luyenhaidangit/$APP:$TAG trên Docker Hub (HTTP $status)."; exit 1; }
+      - name: Ghi nhận bản đang chạy
+        id: before
+        run: echo "version=$(bash scripts/release/verify.sh --current "$APP")" >> "$GITHUB_OUTPUT"
+      - name: Ghi tag vào manifest
+        id: update
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          bash scripts/release/push-image.sh "$APP" "$TAG" "$SOURCE" "$SEQ" | tee -a "$GITHUB_OUTPUT"
+      - name: Kiểm tra bản mới
+        id: verify
+        if: steps.update.outputs.result != 'skipped'
+        run: bash scripts/release/verify.sh "$APP" "$TAG"
+      - name: Trả lại tag cũ
+        id: rollback
+        if: failure() && steps.verify.outcome == 'failure' && steps.update.outputs.result == 'updated' && steps.update.outputs.old_tag != inputs.tag
+        env:
+          OLD_TAG: ${{ steps.update.outputs.old_tag }}
+          BEFORE: ${{ steps.before.outputs.version }}
+        run: |
+          set -euo pipefail
+          bash scripts/release/push-image.sh "$APP" "$OLD_TAG" rollback
+          if [ -z "$BEFORE" ]; then
+            outcome="Thất bại, chưa có bản tốt trước đó. Đã trả tag về \`$OLD_TAG\`."
+          elif bash scripts/release/verify.sh "$APP" "$BEFORE"; then
+            outcome="Đã quay về bản cũ \`$BEFORE\` và kiểm tra đạt."
+          else
+            outcome="Đã trả tag về \`$OLD_TAG\` nhưng CHƯA xác nhận được bản cũ chạy lại; cần xem Argo CD."
+          fi
+          echo "outcome=$outcome" >> "$GITHUB_OUTPUT"
+          echo "::error::$outcome"
+      - name: Tóm tắt
+        if: always()
+        env:
+          RESULT: ${{ steps.update.outputs.result }}
+          OLD_TAG: ${{ steps.update.outputs.old_tag }}
+          UPDATE: ${{ steps.update.outcome }}
+          VERIFY: ${{ steps.verify.outcome }}
+          ROLLBACK: ${{ steps.rollback.outputs.outcome }}
+        run: |
+          if [ "$RESULT" = skipped ]; then status="Bỏ qua: đã có lượt phát hành mới hơn"
+          elif [ "$VERIFY" = success ]; then status="Thành công"
+          elif [ -n "$ROLLBACK" ]; then status="Lỗi ở bước kiểm tra bản mới. $ROLLBACK"
+          elif [ "$VERIFY" = failure ]; then status="Lỗi ở bước kiểm tra bản mới; không có tag cũ để trả lại hoặc trả lại thất bại"
+          elif [ "$UPDATE" = failure ]; then status="Lỗi ở bước ghi tag vào manifest"
+          else status="Lỗi ở bước kiểm tra đầu vào"; fi
+          {
+            echo "| Mục | Giá trị |"
+            echo "|---|---|"
+            echo "| Ứng dụng | $APP |"
+            echo "| Tag | \`$TAG\` |"
+            echo "| Tag cũ | \`${OLD_TAG:-không rõ}\` |"
+            echo "| Nguồn | $SOURCE ${SEQ} |"
+            echo "| Người kích hoạt | $RELEASE_ACTOR |"
+            echo "| Kết quả | $status |"
+            echo "| Liên kết | [Ứng dụng](https://flex.luyenhaidangit.pro), [Argo CD](https://flex.luyenhaidangit.pro/argocd) |"
+          } >> "$GITHUB_STEP_SUMMARY"

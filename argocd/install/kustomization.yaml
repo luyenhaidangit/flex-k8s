@@ -37,13 +37,8 @@ patches:
               value: "1"
 
   # Tiết kiệm tài nguyên cho node duy nhất: tắt thành phần Flex chưa dùng.
-  # Bật lại: đổi replicas về 1 (dex khi cần SSO, notifications khi cần thông báo, applicationset khi có nhiều Application).
+  # Bật lại: đổi replicas về 1 (dex khi cần SSO, applicationset khi có nhiều Application).
   - target: { kind: Deployment, name: argocd-dex-server }
-    patch: |-
-      - op: replace
-        path: /spec/replicas
-        value: 0
-  - target: { kind: Deployment, name: argocd-notifications-controller }
     patch: |-
       - op: replace
         path: /spec/replicas
@@ -53,3 +48,63 @@ patches:
       - op: replace
         path: /spec/replicas
         value: 0
+
+  # Đọc Git mỗi 60 giây (mặc định 120 giây cộng ngẫu nhiên tới 60 giây) để deploy.yml kịp kiểm tra bản mới trong 5 phút.
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: argocd-cm
+      data:
+        timeout.reconciliation: 60s
+        timeout.reconciliation.jitter: 0s
+  # Hai thành phần này chỉ đọc giá trị trên lúc khởi động: annotation đổi theo thì Pod tự được tạo lại khi áp.
+  - target: { kind: StatefulSet, name: argocd-application-controller }
+    patch: |-
+      - op: add
+        path: /spec/template/metadata/annotations
+        value: { flex.io/reconciliation: 60s-0s }
+  - target: { kind: Deployment, name: argocd-repo-server }
+    patch: |-
+      - op: add
+        path: /spec/template/metadata/annotations
+        value: { flex.io/reconciliation: 60s-0s }
+
+  # Email khi flex-apps hỏng hoặc đồng bộ lỗi (gồm bí mật không hợp lệ hoặc OpenBao không đọc được).
+  # Tài khoản SMTP và người nhận nằm trong argocd-notifications-secret do ESO ghi từ OpenBao.
+  - target: { kind: Deployment, name: argocd-notifications-controller }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/dnsConfig
+        value:
+          options:
+            - name: ndots
+              value: "1"
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: argocd-notifications-cm
+      data:
+        context: |
+          argocdUrl: https://flex.luyenhaidangit.pro/argocd
+        service.email: |
+          host: smtp.gmail.com
+          port: 587
+          username: $smtp-username
+          password: $smtp-password
+          from: $smtp-username
+        template.app-problem: |
+          email:
+            subject: "[Flex dev] {{.app.metadata.name}}: {{.app.status.health.status}}"
+          message: |
+            Ứng dụng Argo CD {{.app.metadata.name}} đang gặp lỗi.
+            Trạng thái: {{.app.status.health.status}}, đồng bộ: {{.app.status.sync.status}}.
+            Xem thành phần màu đỏ tại {{.context.argocdUrl}}/applications/{{.app.metadata.name}}
+            ExternalSecret đỏ: giá trị ở OpenBao trống, quá ngắn hoặc còn CHANGE_ME, hoặc OpenBao đang khóa. Ứng dụng vẫn dùng giá trị cũ.
+        trigger.on-health-degraded: |
+          - when: app.status.health.status == 'Degraded'
+            send: [app-problem]
+        trigger.on-sync-failed: |
+          - when: app.status.operationState != nil and app.status.operationState.phase in ['Error', 'Failed']
+            send: [app-problem]

@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Cài Argo CD vào cluster hiện tại bằng file khai báo trong argocd/install/ (Kustomize, đã pin version), rồi áp Application 'flex'.
+# Cài Argo CD vào cluster hiện tại bằng file khai báo trong argocd/install/ (Kustomize, đã pin version), rồi cài External Secrets Operator
+# (argocd/platform/) và áp hai Application 'flex', 'flex-apps'.
 # Cách dùng:
 #   bash argocd/install-argocd.sh
 # Chạy lại nhiều lần an toàn (kubectl apply): đổi version hoặc patch trong argocd/install/ rồi chạy lại để nâng cấp.
-# - Cần kết nối được cluster; thay đổi cluster thật: namespace argocd, CRD, Deployment/StatefulSet của Argo CD, Application 'flex'.
+# - Cần kết nối được cluster; thay đổi cluster thật: namespace argocd, CRD, Deployment/StatefulSet của Argo CD, namespace external-secrets, các Application.
+# - Cần Secret openbao-reader (job Jenkins common/openbao-sync ghi) để ESO đọc được OpenBao; chưa có thì script vẫn chạy và cảnh báo.
 # - Không tạo/đổi mật khẩu admin: Argo CD tự sinh Secret argocd-initial-admin-secret, script chỉ in lệnh để lấy.
 
 set -euo pipefail
@@ -22,15 +24,44 @@ echo ">> Chờ CRD applications.argoproj.io"
 kubectl wait --for=condition=Established crd/applications.argoproj.io --timeout=60s
 
 echo ">> Chờ Argo CD khởi động"
-for res in deployment/argocd-server deployment/argocd-repo-server deployment/argocd-redis statefulset/argocd-application-controller; do
+for res in deployment/argocd-server deployment/argocd-repo-server deployment/argocd-redis deployment/argocd-notifications-controller statefulset/argocd-application-controller; do
   if ! kubectl -n argocd rollout status "$res" --timeout=300s; then
     echo "!! $res chưa sẵn sàng. Xem: kubectl -n argocd get pods; kubectl -n argocd logs $res --tail=30" >&2
     exit 1
   fi
 done
 
-echo ">> apply argocd/application.yaml (Application flex, sync thủ công)"
+echo ">> apply argocd/platform (External Secrets Operator), chờ CRD và controller"
+kubectl apply -f argocd/platform/
+ready=false
+for _ in {1..60}; do
+  if kubectl wait --for=condition=Established crd/externalsecrets.external-secrets.io crd/clustersecretstores.external-secrets.io --timeout=5s >/dev/null 2>&1 \
+    && kubectl -n external-secrets rollout status deployment/external-secrets --timeout=5s >/dev/null 2>&1; then ready=true; break; fi
+  sleep 5
+done
+if [ "$ready" = false ]; then
+  echo "!! External Secrets Operator chưa sẵn sàng. Xem: kubectl -n argocd get application external-secrets; kubectl -n external-secrets get pods" >&2
+  exit 1
+fi
+
+echo ">> apply argocd/application.yaml (Application flex, flex-apps)"
 kubectl apply -f argocd/application.yaml
+
+# Kho bí mật và người nhận cảnh báo: áp trước để email hoạt động ngay, sau đó flex-apps quản lý tiếp.
+echo ">> apply manifests/flex-secret-store"
+kubectl apply -f manifests/flex-secret-store/
+if kubectl -n argocd wait --for=condition=Ready externalsecret/argocd-notifications --timeout=60s >/dev/null 2>&1; then
+  # Địa chỉ người nhận không đặt trong repo công khai: đọc từ Secret (nguồn OpenBao) rồi gắn vào Application. Không in ra.
+  recipient="$(kubectl -n argocd get secret argocd-notifications-secret -o jsonpath='{.data.recipient}' | base64 -d)"
+  kubectl -n argocd annotate application flex-apps --overwrite \
+    "notifications.argoproj.io/subscribe.on-health-degraded.email=$recipient" \
+    "notifications.argoproj.io/subscribe.on-sync-failed.email=$recipient" >/dev/null
+  echo ">> Đã gắn người nhận email cảnh báo cho flex-apps"
+else
+  echo "!! CẢNH BÁO: chưa đọc được secret 'notification' từ OpenBao nên CHƯA có email cảnh báo." >&2
+  echo "   Kiểm tra: kubectl -n external-secrets get secret openbao-reader; kubectl -n argocd describe externalsecret argocd-notifications" >&2
+  echo "   Sửa xong chạy lại script này." >&2
+fi
 
 cat <<'EOF'
 >> Xong. Việc cần làm một lần sau khi cài:

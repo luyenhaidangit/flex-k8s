@@ -1,0 +1,111 @@
+name: App build
+# Workflow dùng chung cho repo ứng dụng Flex: test, build image; khi publish thì push lên Docker Hub và gọi deploy.yml.
+# publish=false (PR) chạy mã chưa review nên không được nhận secret nào.
+on:
+  workflow_call:
+    inputs:
+      app:
+        description: flex-auth-service, flex-api-gateway hoặc flex-microfrontend
+        required: true
+        type: string
+      stack:
+        description: dotnet hoặc angular
+        required: true
+        type: string
+      publish:
+        description: true thì push image và gọi triển khai
+        required: true
+        type: boolean
+    secrets:
+      DOCKERHUB_USERNAME:
+        required: false
+      DOCKERHUB_TOKEN:
+        required: false
+      DEPLOY_DISPATCH_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        if: inputs.stack == 'dotnet'
+        with:
+          dotnet-version: 9.0.x
+      - name: Test .NET
+        if: inputs.stack == 'dotnet'
+        run: dotnet test --configuration Release
+      - uses: actions/setup-node@v4
+        if: inputs.stack == 'angular'
+        with:
+          node-version: 20
+          cache: npm
+      - name: Test Angular
+        if: inputs.stack == 'angular'
+        env:
+          NODE_OPTIONS: --max_old_space_size=4096
+        run: |
+          npm ci
+          npx ng test --watch=false --browsers=ChromeHeadless --progress=false
+
+  image:
+    name: Image
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IMAGE: luyenhaidangit/${{ inputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Xác định tag và kiểm tra image đã có chưa
+        id: image
+        run: |
+          set -euo pipefail
+          tag="sha-${GITHUB_SHA::12}"
+          # Chỉ 404 mới là "chưa có"; lỗi khác thì dừng để không ghi đè tag đã phát hành.
+          status="$(curl -s -o /dev/null -w '%{http_code}' --retry 3 --max-time 20 "https://hub.docker.com/v2/repositories/$IMAGE/tags/$tag")"
+          case "$status" in
+            200) exists=true ;;
+            404) exists=false ;;
+            *) echo "::error::Docker Hub trả HTTP $status khi kiểm tra tag."; exit 1 ;;
+          esac
+          printf 'tag=%s\nexists=%s\n' "$tag" "$exists" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+        if: steps.image.outputs.exists == 'false'
+      - name: Đăng nhập Docker Hub
+        if: inputs.publish && steps.image.outputs.exists == 'false'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build image (push khi publish)
+        if: steps.image.outputs.exists == 'false'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ inputs.publish }}
+          tags: ${{ env.IMAGE }}:${{ steps.image.outputs.tag }}
+          build-args: APP_VERSION=${{ steps.image.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Gọi triển khai lên dev
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ secrets.DEPLOY_DISPATCH_TOKEN }}
+          APP: ${{ inputs.app }}
+          TAG: ${{ steps.image.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh workflow run deploy.yml --repo luyenhaidangit/flex-k8s --ref main \
+            -f app="$APP" -f tag="$TAG" -f source=ci -f seq="$GITHUB_RUN_NUMBER"
+          echo "Đã gọi triển khai \`$APP:$TAG\`. Kết quả: https://github.com/luyenhaidangit/flex-k8s/actions/workflows/deploy.yml" >> "$GITHUB_STEP_SUMMARY"

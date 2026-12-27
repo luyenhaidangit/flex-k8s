@@ -5,6 +5,8 @@ metadata:
   name: flex-auth-service
   labels:
     app: flex-auth-service
+  annotations:
+    flex.io/release-seq: "0" # số thứ tự lượt phát hành từ CI; chỉ workflow deploy.yml sửa
 spec:
   replicas: 1 # học/test, chưa có người dùng; tăng sau khi đo bằng kubectl top
   revisionHistoryLimit: 2 # chỉ giữ 2 ReplicaSet cũ để rollback (mặc định 10 làm rối cây Argo CD); không đặt 0 vì mất rollout undo
@@ -18,17 +20,52 @@ spec:
         app: flex-auth-service
         postgres-access: "true" # được NetworkPolicy của PostgreSQL cho phép kết nối cổng 5432
     spec:
+      # Chờ role flex_auth_app đăng nhập được flex_core (CronJob flex-auth-db-access tạo và đồng bộ mật khẩu) rồi mới chạy auth;
+      # nhờ vậy bước tạo admin đầu tiên không bị lỡ vì thiếu database.
+      initContainers:
+        - name: wait-database
+          image: postgres:16.16-alpine # khớp manifests/postgres/deployment.yaml
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              until psql -X -q -h postgres -U flex_auth_app -d flex_core -c 'SELECT 1' >/dev/null 2>&1; do
+                echo "Chờ flex_auth_app đăng nhập được flex_core..."
+                sleep 5
+              done
+          env:
+            - name: PGCONNECT_TIMEOUT
+              value: "5"
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: flex-auth-db-secret
+                  key: password
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 70
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: "10m"
+              memory: "16Mi"
+            limits:
+              memory: "64Mi"
       containers:
         - name: flex-auth-service
-          # Ghim version, không dùng latest. Tag này cập nhật theo image Jenkins build (1.0.<BUILD_NUMBER>-dev) trước khi apply.
-          image: luyenhaidangit/flex-auth-service:1.0.4-dev
+          image: luyenhaidangit/flex-auth-service:1.0.4-dev # chỉ workflow deploy.yml sửa tag (sha-<12 ký tự commit>)
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
           envFrom:
             - configMapRef:
                 name: flex-auth-service-config
-            # Secret tạo lúc deploy bằng set-secret.sh (không commit), xem README.md mục "Triển khai bộ dịch vụ nền tảng".
+            # Secret do External Secrets Operator tạo từ OpenBao (externalsecret.yaml).
             # Thiếu Secret -> Pod kẹt CreateContainerConfigError.
             - secretRef:
                 name: flex-auth-service-secret

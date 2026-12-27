@@ -1,4 +1,7 @@
-# Application của ArgoCD: đồng bộ thư mục manifests/ của repo này vào cluster (YAML thuần, không Helm/Kustomize).
+# Hai Application của ArgoCD đọc manifests/ của repo này (YAML thuần, không Helm/Kustomize):
+#   - flex     : hạ tầng (nginx, postgres, jenkins-secret-sync), luôn đồng bộ tay;
+#   - flex-apps: ba ứng dụng và bí mật của chúng.
+# Thêm thư mục ứng dụng mới thì sửa cả `exclude` của flex và `include` của flex-apps cho khớp nhau.
 # Áp dụng một lần (sau khi đã cài ArgoCD vào namespace argocd): kubectl apply -n argocd -f argocd/application.yaml
 # Nằm ngoài manifests/ để Application không tự đồng bộ chính nó và restart.sh không apply file này.
 apiVersion: argoproj.io/v1alpha1
@@ -15,9 +18,32 @@ spec:
     path: manifests
     directory:
       recurse: true # manifests/<app>/*.yaml nằm trong thư mục con; mặc định Argo CD không đọc thư mục con
+      exclude: "{flex-auth-service/*,flex-auth-db/*,flex-api-gateway/*,flex-microfrontend/*,flex-secret-store/*}"
   destination:
     server: https://kubernetes.default.svc # cluster chứa ArgoCD (k3s 1 node)
     namespace: default # khớp hiện trạng: nginx và flex-api-gateway đang ở default
   # Để trống = sync thủ công (bấm Sync trên UI hoặc argocd app sync flex).
   # Khi đã tin cậy mới bật: automated: { selfHeal: true }; prune để bật sau cùng.
+  syncPolicy: {}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: flex-apps
+  namespace: argocd
+  # Cố ý KHÔNG đặt finalizer, lý do như Application flex. Người nhận email do install-argocd.sh gắn (annotation), không ghi vào repo công khai.
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/luyenhaidangit/flex-k8s
+    targetRevision: main
+    path: manifests
+    directory:
+      recurse: true
+      include: "{flex-auth-service/*,flex-auth-db/*,flex-api-gateway/*,flex-microfrontend/*,flex-secret-store/*}"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+  # Chưa bật tự đồng bộ. Bật ở lượt phát hành đầu, khi ba image và Secret của auth đã sẵn sàng (spec 000057, T044):
+  #   automated: { prune: false, selfHeal: false }
   syncPolicy: {}

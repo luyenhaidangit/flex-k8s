@@ -5,6 +5,8 @@ metadata:
   name: flex-microfrontend
   labels:
     app: flex-microfrontend
+  annotations:
+    flex.io/release-seq: "0" # số thứ tự lượt phát hành từ CI; chỉ workflow deploy.yml sửa
 spec:
   replicas: 1 # học/test, chưa có người dùng; tăng sau khi đo bằng kubectl top
   revisionHistoryLimit: 2 # chỉ giữ 2 ReplicaSet cũ để rollback (mặc định 10 làm rối cây Argo CD); không đặt 0 vì mất rollout undo
@@ -19,7 +21,7 @@ spec:
     spec:
       containers:
         - name: flex-microfrontend
-          image: luyenhaidangit/flex-microfrontend:1.0.0-dev # ghim version, không dùng latest; build tay, xem README.md
+          image: luyenhaidangit/flex-microfrontend:1.0.0-dev # chỉ workflow deploy.yml sửa tag (sha-<12 ký tự commit>)
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080

@@ -12,7 +12,9 @@
 ```bash
 kubectl apply --dry-run=client -R -f manifests/   # validate tĩnh, chạy trước mọi thay đổi
 bash restart.sh <app>                             # apply manifests/<app>/ rồi rollout restart nếu cần (không tham số: mọi app)
-bash set-secret.sh <secret> KEY [KEY...]          # tạo/cập nhật Secret, giá trị qua stdin hoặc biến môi trường
+bash set-secret.sh <secret> KEY [KEY...]          # tạo/cập nhật Secret không do ESO quản lý
+bash tests/release.test.sh                        # test scripts/release/
+bash tests/auth-db-access.test.sh                 # test SQL quyền của auth (cần Docker)
 bash scripts/cluster-info.sh [-A|<namespace>]     # chỉ đọc
 ```
 
@@ -23,8 +25,11 @@ Chi tiết vận hành từng dịch vụ nằm trong `README.md`.
 - Trước khi sửa, đọc `flex-devops-engineering` (skill ở `../.agents/skills/`).
 - Manifest là YAML thuần trong `manifests/<app>/`, mỗi resource một file tên theo kind, không số (`configmap.yaml`, `service.yaml`, `deployment.yaml`, `networkpolicy.yaml`, `pvc.yaml`, `ingress.yaml`); chỉ tạo file cho resource thật sự có.
 - Tên app = tên thư mục = tên Deployment = label `app` (`restart.sh` dựa vào đây). Mẫu chuẩn: `manifests/flex-microfrontend/deployment.yaml`.
-- Không dùng Kustomize/Helm trừ khi người dùng yêu cầu. Ngoại lệ đã được yêu cầu: `argocd/install/` dùng Kustomize để cài Argo CD bản pin version.
+- Không dùng Kustomize/Helm trừ khi người dùng yêu cầu. Ngoại lệ đã được yêu cầu: `argocd/install/` dùng Kustomize để cài Argo CD bản pin version; `argocd/platform/` dùng Helm chart ghim phiên bản do Argo CD render.
 - Image pin version cụ thể; không dùng `latest`. Mọi Deployment khai báo `revisionHistoryLimit` rõ ràng (hiện là `2`).
+- Ba ứng dụng (`flex-auth-service`, `flex-api-gateway`, `flex-microfrontend`) thuộc Application `flex-apps`; chỉ `deploy.yml` sửa dòng `image:` và annotation `flex.io/release-seq` của chúng. Chỉ `dev` tự triển khai. Thêm thư mục ứng dụng thì sửa cả `exclude` và `include` trong `argocd/application.yaml`.
+- Bí mật ứng dụng khai báo bằng `externalsecret.yaml` đọc từ OpenBao; mỗi Secret chỉ có một nơi ghi. Chặn giá trị ngắn bằng `index .khoá N`, không dùng `slice` (ESO thay bằng hàm khác).
+- `.github/workflows/app-build.yml` được các repo ứng dụng gọi ở `@main`: đổi đầu vào phải giữ tương thích; không để luồng `publish: false` nhận secret.
 - Tên file không quyết định thứ tự apply (`kubectl apply -f <thư mục>` theo chữ cái, Argo CD theo kind; Kubernetes tự reconcile). Chỉ `Namespace`/CRD bắt buộc có trước: đặt tên `00-namespace.yaml`.
 - Không commit secret/kubeconfig; không chạy lệnh làm thay đổi cluster (`kubectl apply/delete`, `helm install`) khi chưa được yêu cầu rõ.
 - Mỗi thay đổi cluster phải có kế hoạch rollback trước khi áp dụng.
@@ -37,6 +42,6 @@ Chi tiết vận hành từng dịch vụ nằm trong `README.md`.
 
 - Đổi NodePort hoặc mở thêm cổng ra ngoài node.
 - Bật `automated`/`selfHeal` cho Argo CD Application.
-- Thêm Helm/Kustomize ngoài `argocd/install/`.
+- Thêm Helm/Kustomize ngoài `argocd/install/` và `argocd/platform/`.
 - Xóa PVC hoặc bất kỳ resource chứa dữ liệu (`postgres-data`).
 - Có từ hai cách hợp lý với đánh đổi thật (ví dụ đổi `strategy`, thêm Ingress thay vì đi qua nginx k8s).
