@@ -182,7 +182,7 @@ Luồng: trình duyệt → nginx Docker (TLS, `flex-environment`) → NodePort 
 Thứ tự triển khai (mỗi bước chờ Ready rồi mới sang bước sau):
 
 ```bash
-# 1. Secret (giá trị lấy từ biến môi trường, không gõ vào lệnh; nguồn ở OpenBao secret `jwt`, `auth`, `postgres`)
+# 1. Secret (giá trị lấy từ biến môi trường, không gõ vào lệnh; nguồn ở OpenBao secret `auth`, `postgres`)
 bash set-secret.sh flex-auth-service-secret ConnectionStrings__DefaultConnection JwtSettings__SecretKey BootstrapAdmin__Password
 bash set-secret.sh flex-api-gateway-secret JwtSettings__SecretKey          # cùng giá trị khóa ký với auth, tối thiểu 32 ký tự
 
@@ -198,7 +198,7 @@ Khóa của `flex-auth-service-secret` (chỉ tên, không ghi giá trị):
 | Khóa | Nội dung | Nguồn |
 | --- | --- | --- |
 | `ConnectionStrings__DefaultConnection` | Chuỗi kết nối `Host=postgres;Port=5432;Database=aspnetidentity;Username=aspnetidentity;Password=<mật khẩu>` | Mật khẩu: OpenBao `postgres` / `aspnetidentity_db_password` (cùng giá trị `AUTH_DB_PASSWORD` của `postgres-secret`) |
-| `JwtSettings__SecretKey` | Khóa ký token, tối thiểu 32 ký tự, trùng với gateway | OpenBao `jwt` / `secret_key` |
+| `JwtSettings__SecretKey` | Khóa ký token, tối thiểu 32 ký tự, trùng với gateway | OpenBao `auth` / `jwt_secret_key` |
 | `BootstrapAdmin__Password` | Mật khẩu admin đầu tiên (thiếu khóa này thì auth không tạo admin) | OpenBao `auth` / `bootstrap_admin_password` |
 
 `flex-api-gateway-secret` chỉ có `JwtSettings__SecretKey`. Thêm khóa OpenBao mới bằng job Jenkins `infra/openbao-sync` (khai báo ở `flex-environment/mounts/openbao/secrets.list`), rồi điền giá trị thật ở giao diện OpenBao. Tên admin đầu tiên (`BootstrapAdmin__UserName`, `BootstrapAdmin__Email`) nằm trong `manifests/flex-auth-service/configmap.yaml`. Auth tạo admin khi khởi động nếu chưa có người dùng nào thuộc vai trò `Admin`; chạy lại không tạo trùng và không ghi đè mật khẩu. Tạo lại admin đầu tiên: xóa mọi người dùng thuộc vai trò `Admin` (có sao lưu), đặt lại `BootstrapAdmin__Password` bằng `set-secret.sh` (tự restart auth).
