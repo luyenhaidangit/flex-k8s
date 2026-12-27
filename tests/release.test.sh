@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Kiểm thử scripts/release/*.sh trong thư mục tạm, với Git remote cục bộ và máy chủ HTTP giả. Không cần cluster hay mạng.
+# Kiểm thử scripts/release/*.sh và restart.sh trong thư mục tạm, với Git remote cục bộ và máy chủ HTTP giả. Không cần cluster hay mạng.
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -114,7 +114,38 @@ state '' "$OK"; [ "$(verify flex-microfrontend $A)" = 10 ] || fail "trang index 
 [ -z "$(bash "$repo/scripts/release/verify.sh" --current flex-microfrontend)" ] || fail "chưa có bản tốt thì in rỗng"
 state $B "$OK"; [ "$(bash "$repo/scripts/release/verify.sh" --current flex-microfrontend)" = $B ] || fail "in phiên bản đang chạy"
 [ "$(verify flex-khac $A)" = 2 ] || fail "app lạ"
+# Đúng phiên bản mà đăng nhập hỏng liên tục thì thoát sớm, không đợi hết giờ.
+state $A '502|'; SECONDS=0
+[ "$(VERIFY_TIMEOUT=60 verify flex-auth-service $A)" = 11 ] && [ "$SECONDS" -lt 30 ] || fail "đăng nhập hỏng phải thoát sớm"
+# Endpoint chập chờn một lần thì --current thử lại, không báo nhầm là chưa có bản tốt.
+state ",$B" "$OK"
+for _ in 1 2; do [ "$(bash "$repo/scripts/release/verify.sh" --current flex-microfrontend)" = $B ] || fail "--current phải thử lại"; done
+
+# --- rollback.sh: về bản đang chạy trước khi triển khai, không phải tag ghi trong Git nếu hai bên lệch nhau ---
+rollback() { RELEASE_ROOT="$temp/clone" bash "$repo/scripts/release/rollback.sh" "$@" 2>/dev/null | field outcome; }
+declared() { git -C "$temp/remote.git" show main:manifests/flex-api-gateway/deployment.yaml | sed -nE 's|^ +image: luyenhaidangit/flex-api-gateway:([^ ]+).*|\1|p'; }
+state $B "$OK"
+[[ "$(VERIFY_TIMEOUT=60 rollback flex-api-gateway $A $C $B)" == "Đã quay về bản cũ"* ]] && [ "$(declared)" = $B ] || fail "phải về bản đang chạy"
+[[ "$(rollback flex-api-gateway $B $C "")" == *"chưa có bản tốt"* ]] && [ "$(declared)" = $C ] || fail "chưa có bản tốt thì trả tag trong Git"
+[[ "$(rollback flex-api-gateway $C $A $B)" == *$B* ]] && [ "$(declared)" = $B ] || fail "về bản đang chạy lần hai"
+[[ "$(rollback flex-api-gateway $B $A $B)" == *"CHƯA xác nhận"* ]] && [ "$(declared)" = $A ] || fail "bản đang chạy chính là bản lỗi thì dùng tag trong Git"
+commits="$(git -C "$temp/remote.git" rev-list --count main)"
+[[ "$(rollback flex-api-gateway $A $A $A)" == *"Không có bản khác"* ]] && [ "$(git -C "$temp/remote.git" rev-list --count main)" = "$commits" ] || fail "không có bản khác thì không ghi Git"
 BASE_URL=http://127.0.0.1:1 VERIFY_TIMEOUT=1; export BASE_URL VERIFY_TIMEOUT
 [ "$(verify flex-api-gateway $A)" = 10 ] || fail "không kết nối được"
 
-echo 'Phát hành (set-image, push-image, verify): kiểm thử đạt.'
+# --- restart.sh: không áp các thư mục do flex-apps quản lý ---
+mkdir "$temp/bin"
+printf '#!/bin/sh\n[ "$1" != apply ] || echo "$3" >> "%s/applied"\n' "$temp" > "$temp/bin/kubectl"
+chmod +x "$temp/bin/kubectl"
+restart() { PATH="$temp/bin:$PATH" bash "$repo/restart.sh" "$@" >/dev/null 2>&1; }
+restart || fail "restart.sh không tham số"
+[ "$(cut -d/ -f2 "$temp/applied" | sort -u | tr '\n' ' ')" = "jenkins-secret-sync nginx postgres " ] || fail "restart.sh chỉ được áp hạ tầng"
+: > "$temp/applied"
+for app in flex-auth-service flex-auth-db flex-api-gateway flex-microfrontend flex-secret-store; do
+  if restart $app; then fail "restart.sh phải từ chối $app"; fi
+done
+[ ! -s "$temp/applied" ] || fail "từ chối thì không được áp gì"
+restart nginx && [ -s "$temp/applied" ] || fail "restart.sh nginx"
+
+echo 'Phát hành (set-image, push-image, verify, rollback, restart): kiểm thử đạt.'

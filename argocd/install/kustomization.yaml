@@ -49,26 +49,27 @@ patches:
         path: /spec/replicas
         value: 0
 
-  # Đọc Git mỗi 60 giây (mặc định 120 giây cộng ngẫu nhiên tới 60 giây) để deploy.yml kịp kiểm tra bản mới trong 5 phút.
+  # Đọc Git mỗi 15 giây (mặc định 120 giây cộng ngẫu nhiên tới 60 giây) để deploy.yml kịp phát hiện bản lỗi và quay về trong 5 phút.
+  # Repo-server giữ cache cùng thời gian này nên commit mới được thấy sau tối đa khoảng hai chu kỳ.
   - patch: |-
       apiVersion: v1
       kind: ConfigMap
       metadata:
         name: argocd-cm
       data:
-        timeout.reconciliation: 60s
+        timeout.reconciliation: 15s
         timeout.reconciliation.jitter: 0s
   # Hai thành phần này chỉ đọc giá trị trên lúc khởi động: annotation đổi theo thì Pod tự được tạo lại khi áp.
   - target: { kind: StatefulSet, name: argocd-application-controller }
     patch: |-
       - op: add
         path: /spec/template/metadata/annotations
-        value: { flex.io/reconciliation: 60s-0s }
+        value: { flex.io/reconciliation: 15s-0s }
   - target: { kind: Deployment, name: argocd-repo-server }
     patch: |-
       - op: add
         path: /spec/template/metadata/annotations
-        value: { flex.io/reconciliation: 60s-0s }
+        value: { flex.io/reconciliation: 15s-0s }
 
   # Email khi flex-apps hỏng hoặc đồng bộ lỗi (gồm bí mật không hợp lệ hoặc OpenBao không đọc được).
   # CÔNG TẮC EMAIL: replicas 0 = tắt, 1 = bật; sửa xong chạy lại argocd/install-argocd.sh. Bật thì cần đủ ba khóa `notification` ở OpenBao;

@@ -1,5 +1,5 @@
 name: Deploy dev
-# Triển khai một ứng dụng lên dev: ghi tag vào manifest, Argo CD tự đồng bộ, kiểm tra qua URL công khai, không đạt thì trả lại tag cũ.
+# Triển khai một ứng dụng lên dev: ghi tag vào manifest, Argo CD tự đồng bộ, kiểm tra qua URL công khai, không đạt thì trả lại bản cũ.
 # CI của repo ứng dụng gọi với source=ci. Quay lại bản cũ: Run workflow, chọn app và nhập tag cũ (source=manual).
 run-name: "${{ inputs.app }} ${{ inputs.tag }} (${{ inputs.source }})"
 on:
@@ -32,6 +32,7 @@ permissions:
 concurrency:
   group: deploy-${{ inputs.app }}
   cancel-in-progress: false
+  queue: max # mặc định GitHub hủy lượt đang chờ khi có lượt mới; release-seq đã lo việc bỏ qua bản cũ
 
 jobs:
   deploy:
@@ -73,22 +74,15 @@ jobs:
         run: bash scripts/release/verify.sh "$APP" "$TAG"
       - name: Trả lại tag cũ
         id: rollback
-        if: failure() && steps.verify.outcome == 'failure' && steps.update.outputs.result == 'updated' && steps.update.outputs.old_tag != inputs.tag
+        if: failure() && steps.verify.outcome == 'failure'
         env:
           OLD_TAG: ${{ steps.update.outputs.old_tag }}
           BEFORE: ${{ steps.before.outputs.version }}
         run: |
           set -euo pipefail
-          bash scripts/release/push-image.sh "$APP" "$OLD_TAG" rollback
-          if [ -z "$BEFORE" ]; then
-            outcome="Thất bại, chưa có bản tốt trước đó. Đã trả tag về \`$OLD_TAG\`."
-          elif bash scripts/release/verify.sh "$APP" "$BEFORE"; then
-            outcome="Đã quay về bản cũ \`$BEFORE\` và kiểm tra đạt."
-          else
-            outcome="Đã trả tag về \`$OLD_TAG\` nhưng CHƯA xác nhận được bản cũ chạy lại; cần xem Argo CD."
-          fi
-          echo "outcome=$outcome" >> "$GITHUB_OUTPUT"
-          echo "::error::$outcome"
+          out="$(bash scripts/release/rollback.sh "$APP" "$TAG" "$OLD_TAG" "$BEFORE")"
+          echo "$out" >> "$GITHUB_OUTPUT"
+          echo "::error::${out#outcome=}"
       - name: Tóm tắt
         if: always()
         env:
@@ -101,7 +95,7 @@ jobs:
           if [ "$RESULT" = skipped ]; then status="Bỏ qua: đã có lượt phát hành mới hơn"
           elif [ "$VERIFY" = success ]; then status="Thành công"
           elif [ -n "$ROLLBACK" ]; then status="Lỗi ở bước kiểm tra bản mới. $ROLLBACK"
-          elif [ "$VERIFY" = failure ]; then status="Lỗi ở bước kiểm tra bản mới; không có tag cũ để trả lại hoặc trả lại thất bại"
+          elif [ "$VERIFY" = failure ]; then status="Lỗi ở bước kiểm tra bản mới và trả lại bản cũ thất bại"
           elif [ "$UPDATE" = failure ]; then status="Lỗi ở bước ghi tag vào manifest"
           else status="Lỗi ở bước kiểm tra đầu vào"; fi
           {

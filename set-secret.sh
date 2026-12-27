@@ -2,7 +2,7 @@
 # Thêm hoặc cập nhật key trong Secret; các key khác trong Secret giữ nguyên. Giá trị không in ra màn hình.
 # Cách dùng:
 #   bash set-secret.sh [-n <namespace>] <secret-name> KEY [KEY...]
-#   bash set-secret.sh flex-api-gateway-secret JwtSettings__SecretKey
+#   bash set-secret.sh postgres-secret HNX_DB_PASSWORD      # không dùng cho Secret do ESO quản lý: giá trị sẽ bị ghi đè
 # Giá trị mỗi KEY lấy từ biến môi trường cùng tên; không có thì hỏi trên terminal (không hiện ký tự).
 # - Secret chưa có: tạo Secret rỗng rồi ghi key. Đã có: 'kubectl patch --type merge' chỉ đổi key được truyền.
 # - Giá trị đi qua stdin (base64), không nằm trong tham số lệnh nên không lộ trong 'ps'.

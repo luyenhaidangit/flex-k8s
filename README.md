@@ -2,7 +2,7 @@
 
 Cấu hình môi trường Kubernetes cho Flex platform. Repo này chứa manifest YAML thuần (không dùng Kustomize/Helm) và script vận hành; hai ngoại lệ: `argocd/install/` dùng Kustomize để cài Argo CD và `argocd/platform/` dùng Helm chart ghim phiên bản do Argo CD render. Mã nguồn service nằm ở các repo riêng.
 
-> Trạng thái: đã viết manifest cho bộ dịch vụ nền tảng (`nginx`, `flex-api-gateway`, `flex-auth-service`, `flex-microfrontend`) và PostgreSQL; nginx chuyển `/` tới giao diện web, `/api/` tới gateway. Chưa apply lên cluster nào (xem mục "Triển khai bộ dịch vụ nền tảng").
+> Trạng thái: có manifest cho bộ dịch vụ nền tảng (`nginx`, `flex-api-gateway`, `flex-auth-service`, `flex-microfrontend`) và PostgreSQL; nginx chuyển `/` tới giao diện web, `/api/` tới gateway. Đang chạy trên server dev (k3s 1 node) từ 2026-12-27; dựng cluster mới thì theo mục "Triển khai bộ dịch vụ nền tảng".
 
 ## Cài công cụ (Ubuntu/WSL2)
 
@@ -41,7 +41,7 @@ kubectl kustomize argocd/install | head        # chỉ render, không đụng cl
 bash argocd/install-argocd.sh                  # apply install, External Secrets Operator, hai Application, người nhận email
 ```
 
-Patch của Flex: bản non-HA; UI chạy HTTP thuần dưới path `/argocd` (`server.insecure`, `server.rootpath`, `server.basehref`); Service `argocd-server` giữ ClusterIP; tắt dex và applicationset (`replicas: 0`) cho nhẹ node; đọc Git mỗi 60 giây; email khi `flex-apps` hỏng hoặc đồng bộ lỗi có thể bật, **mặc định tắt**.
+Patch của Flex: bản non-HA; UI chạy HTTP thuần dưới path `/argocd` (`server.insecure`, `server.rootpath`, `server.basehref`); Service `argocd-server` giữ ClusterIP; tắt dex và applicationset (`replicas: 0`) cho nhẹ node; đọc Git mỗi 15 giây; email khi `flex-apps` hỏng hoặc đồng bộ lỗi có thể bật, **mặc định tắt**.
 
 Truy cập: `https://flex.luyenhaidangit.pro/argocd`. Đường đi: Nginx Docker (flex-environment, đã chuyển mọi path vào NodePort `30080`, không cần sửa) → Nginx trong k8s (`manifests/nginx/configmap.yaml`, `location /argocd`) → Service `argocd-server.argocd`. **Chỉ host `flex.luyenhaidangit.pro` được vào `/argocd`; `api.luyenhaidangit.pro` cũng đi vào cùng NodePort nhưng nginx k8s trả 404 theo `Host` (map `$argocd_allowed`).** **Thứ tự:** cài Argo CD trước (`install-argocd.sh`), rồi mới `bash restart.sh nginx` để áp route; nginx k8s phân giải tên Service lúc khởi động, thiếu `argocd-server` thì pod nginx mới CrashLoop (rolling update giữ pod cũ phục vụ). Chưa qua Nginx thì dùng `kubectl -n argocd port-forward svc/argocd-server 8080:80` rồi mở `http://localhost:8080/argocd`.
 
@@ -60,7 +60,7 @@ Lưu ý:
 
 ## Cập nhật nhanh sau khi sửa manifest
 
-Dùng cho hạ tầng (`nginx`, `postgres`). Ba ứng dụng đi theo mục "Phát hành ứng dụng". Sửa file trong `manifests/` rồi chạy:
+Dùng cho hạ tầng (`nginx`, `postgres`, `jenkins-secret-sync`). Các thư mục của `flex-apps` bị script từ chối, vì áp từ bản clone cũ sẽ hạ phiên bản: đi theo mục "Phát hành ứng dụng". Sửa file trong `manifests/` rồi chạy:
 
 ```bash
 bash restart.sh nginx                # chỉ manifests/nginx/
@@ -75,7 +75,7 @@ Deployment đổi thì k8s tự rolling update; ConfigMap đổi thì script `ro
 ```text
 merge vào main → GitHub Actions của repo ứng dụng: test, build, push sha-<12 ký tự commit>
   → deploy.yml của repo này: ghi tag vào manifests/<app>/deployment.yaml
-  → Argo CD (flex-apps) đồng bộ → kiểm tra qua URL công khai trong 5 phút
+  → Argo CD (flex-apps) đồng bộ → kiểm tra qua URL công khai trong 3 phút
       └ không đạt: ghi lại tag cũ, workflow báo lỗi, GitHub gửi email cho người kích hoạt
 ```
 
@@ -92,7 +92,7 @@ Kiểm thử script: `bash tests/release.test.sh`, `bash tests/auth-db-access.te
 Nhập giá trị ở OpenBao, External Secrets Operator tự cập nhật Secret trong cluster (chu kỳ 2 phút). Pod đang chạy **giữ giá trị cũ** tới khi được khởi động lại; lần cài đầu thì Pod tự chạy khi Secret xuất hiện.
 
 1. Nhập giá trị ở OpenBao (đổi nhiều khóa thì nhập hết rồi mới làm bước 3).
-2. Trên Argo CD, mở `flex-apps`, chờ ExternalSecret xanh và vừa đồng bộ.
+2. Trên Argo CD, mở `flex-apps`, chờ ExternalSecret xanh và vừa đồng bộ. Đổi `db_password` thì chờ **cả hai** `flex-auth-service-secret` và `flex-auth-db-secret`: chúng đồng bộ riêng, restart sớm thì Auth và database dùng hai mật khẩu khác nhau.
 3. Mở Deployment cần đổi, chọn **Restart**. Pod mới sẵn sàng rồi Pod cũ mới dừng.
 
 | Khóa ở OpenBao | Khởi động lại | Lưu ý |
@@ -123,7 +123,7 @@ Rollback: `kubectl rollout undo deployment/nginx`. Dọn dẹp: `kubectl delete 
 
 ## PostgreSQL
 
-`manifests/postgres/` dựng **một** PostgreSQL 16 (1 pod, không replica) cho nhiều database; chỉ có database trống, không áp schema hay dữ liệu cũ, không sao lưu (mất PVC `postgres-data` là mất dữ liệu). Đã viết manifest, **chưa triển khai** lên cluster nào.
+`manifests/postgres/` dựng **một** PostgreSQL 16 (1 pod, không replica) cho nhiều database; chỉ có database trống, không áp schema hay dữ liệu cũ, không sao lưu (mất PVC `postgres-data` là mất dữ liệu). Đang chạy trên server dev.
 
 Thứ tự lần đầu (mật khẩu nguồn ở OpenBao secret `postgres`, thêm khóa theo `flex-environment/mounts/openbao/secrets.list`):
 

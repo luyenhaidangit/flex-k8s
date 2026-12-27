@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Sửa file trong manifests/ rồi chạy: apply toàn bộ manifest, service nào đổi thì chạy lại đúng service đó.
+# Dùng cho hạ tầng (nginx, postgres, jenkins-secret-sync). Sửa file trong manifests/ rồi chạy: apply manifest, service nào đổi thì chạy lại đúng service đó.
+# Các thư mục thuộc Application flex-apps bị bỏ qua hoặc từ chối: áp từ bản clone cũ sẽ hạ phiên bản; chúng đi qua deploy.yml và Argo CD.
 # Mỗi app một thư mục manifests/<app>/, file đặt tên <kind>.yaml; apply theo thứ tự chữ cái của tên file (xem AGENTS.md).
 # Cách dùng:
-#   bash restart.sh                      # apply mọi manifests/<app>/*.yaml
+#   bash restart.sh                      # apply mọi thư mục hạ tầng
 #   bash restart.sh nginx                # chỉ apply manifests/nginx/
-#   bash restart.sh flex-api-gateway     # chỉ apply manifests/flex-api-gateway/
 # - Deployment (image, env, probe, resources...) đổi: k8s tự rolling update khi apply.
 # - ConfigMap đổi: pod không tự nạp lại, script chạy 'rollout restart' deployment cùng label app.
 # - Không tự rollback: rollout lỗi thì in log, rollback bằng 'kubectl rollout undo deployment/<tên>'.
@@ -16,16 +16,27 @@ cd "$(dirname "$0")"
 command -v kubectl >/dev/null 2>&1 || { echo "!! Thiếu 'kubectl'." >&2; exit 1; }
 kubectl --request-timeout=5s get nodes >/dev/null 2>&1 || { echo "!! Không kết nối được cluster." >&2; exit 1; }
 
+# Lấy danh sách từ chính khai báo của Argo CD để hai nơi không lệch nhau: "{a/*,b/*}" -> " a b ".
+MANAGED=" $(sed -nE 's|^ +include: "\{(.*)\}".*|\1|p' argocd/application.yaml | sed 's|/\*||g; s|,| |g') "
+[ -n "${MANAGED// /}" ] || { echo "!! Không đọc được danh sách của flex-apps trong argocd/application.yaml." >&2; exit 1; }
+
 if [ $# -gt 1 ]; then
   echo "!! Chỉ nhận tối đa 1 tên app." >&2
   exit 2
 elif [ $# -eq 1 ]; then
+  if [[ "$MANAGED" == *" $1 "* ]]; then
+    echo "!! '$1' do Argo CD (flex-apps) quản lý. Đổi cấu hình: push lên main. Khởi động lại: bấm Restart trên Argo CD. Đổi phiên bản: chạy workflow 'Deploy dev'." >&2
+    exit 2
+  fi
   FILES=(manifests/"$1"/*.yaml)
   [ -f "${FILES[0]}" ] || { echo "!! Không có manifest nào trong manifests/$1/." >&2; exit 2; }
 else
-  # Thứ tự chữ cái: flex-api-gateway trước nginx (nginx phân giải DNS Service gateway lúc khởi động).
-  FILES=(manifests/*/*.yaml)
-  [ -f "${FILES[0]}" ] || { echo "!! Không có manifest nào trong manifests/<app>/." >&2; exit 2; }
+  FILES=()
+  for f in manifests/*/*.yaml; do
+    dir="${f#manifests/}"
+    [[ "$MANAGED" == *" ${dir%%/*} "* ]] || FILES+=("$f")
+  done
+  [ -f "${FILES[0]:-}" ] || { echo "!! Không có manifest nào trong manifests/<app>/." >&2; exit 2; }
 fi
 
 # Mỗi dòng "<app> <hash dữ liệu ConfigMap>" của mọi ConfigMap có label app.
