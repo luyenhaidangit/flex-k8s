@@ -47,20 +47,30 @@ fi
 echo ">> apply argocd/application.yaml (Application flex, flex-apps)"
 kubectl apply -f argocd/application.yaml
 
-# Kho bí mật và người nhận cảnh báo: áp trước để email hoạt động ngay, sau đó flex-apps quản lý tiếp.
 echo ">> apply manifests/flex-secret-store"
 kubectl apply -f manifests/flex-secret-store/
-if kubectl -n argocd wait --for=condition=Ready externalsecret/argocd-notifications --timeout=60s >/dev/null 2>&1; then
-  # Địa chỉ người nhận không đặt trong repo công khai: đọc từ Secret (nguồn OpenBao) rồi gắn vào Application. Không in ra.
-  recipient="$(kubectl -n argocd get secret argocd-notifications-secret -o jsonpath='{.data.recipient}' | base64 -d)"
-  kubectl -n argocd annotate application flex-apps --overwrite \
-    "notifications.argoproj.io/subscribe.on-health-degraded.email=$recipient" \
-    "notifications.argoproj.io/subscribe.on-sync-failed.email=$recipient" >/dev/null
-  echo ">> Đã gắn người nhận email cảnh báo cho flex-apps"
+
+# Email cảnh báo: công tắc là replicas của argocd-notifications-controller trong argocd/install/kustomization.yaml.
+if [ "$(kubectl -n argocd get deployment argocd-notifications-controller -o jsonpath='{.spec.replicas}')" = 0 ]; then
+  kubectl -n argocd delete externalsecret argocd-notifications --ignore-not-found
+  kubectl -n argocd annotate application flex-apps \
+    notifications.argoproj.io/subscribe.on-health-degraded.email- \
+    notifications.argoproj.io/subscribe.on-sync-failed.email- >/dev/null
+  echo ">> Email cảnh báo: TẮT. Theo dõi lỗi trên giao diện Argo CD."
 else
-  echo "!! CẢNH BÁO: chưa đọc được secret 'notification' từ OpenBao nên CHƯA có email cảnh báo." >&2
-  echo "   Kiểm tra: kubectl -n external-secrets get secret openbao-reader; kubectl -n argocd describe externalsecret argocd-notifications" >&2
-  echo "   Sửa xong chạy lại script này." >&2
+  kubectl apply -f argocd/notifications/
+  if kubectl -n argocd wait --for=condition=Ready externalsecret/argocd-notifications --timeout=60s >/dev/null 2>&1; then
+    # Địa chỉ người nhận không đặt trong repo công khai: đọc từ Secret (nguồn OpenBao) rồi gắn vào Application. Không in ra.
+    recipient="$(kubectl -n argocd get secret argocd-notifications-secret -o jsonpath='{.data.recipient}' | base64 -d)"
+    kubectl -n argocd annotate application flex-apps --overwrite \
+      "notifications.argoproj.io/subscribe.on-health-degraded.email=$recipient" \
+      "notifications.argoproj.io/subscribe.on-sync-failed.email=$recipient" >/dev/null
+    echo ">> Email cảnh báo: BẬT, đã gắn người nhận cho flex-apps."
+  else
+    echo "!! CẢNH BÁO: email cảnh báo đã bật nhưng chưa đọc được secret 'notification' từ OpenBao nên CHƯA gửi được." >&2
+    echo "   Kiểm tra: kubectl -n external-secrets get secret openbao-reader; kubectl -n argocd describe externalsecret argocd-notifications" >&2
+    echo "   Sửa xong chạy lại script này." >&2
+  fi
 fi
 
 cat <<'EOF'

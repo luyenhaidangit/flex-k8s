@@ -32,6 +32,7 @@ Argo CD cài vào namespace `argocd` của cluster k3s 1 node, khai báo hoàn t
 argocd/install/          # Kustomize: namespace + install.yaml chính thức v3.5.7 + patch của Flex
 argocd/install-argocd.sh # script cài: apply install + chờ sẵn sàng + apply Application
 argocd/platform/         # External Secrets Operator (Helm chart ghim phiên bản)
+argocd/notifications/    # Bí mật gửi email, chỉ áp khi bật email cảnh báo
 argocd/application.yaml  # Application 'flex' (hạ tầng, sync tay) và 'flex-apps' (ba ứng dụng và bí mật)
 ```
 
@@ -40,7 +41,7 @@ kubectl kustomize argocd/install | head        # chỉ render, không đụng cl
 bash argocd/install-argocd.sh                  # apply install, External Secrets Operator, hai Application, người nhận email
 ```
 
-Patch của Flex: bản non-HA; UI chạy HTTP thuần dưới path `/argocd` (`server.insecure`, `server.rootpath`, `server.basehref`); Service `argocd-server` giữ ClusterIP; tắt dex và applicationset (`replicas: 0`) cho nhẹ node; đọc Git mỗi 60 giây; gửi email khi `flex-apps` hỏng hoặc đồng bộ lỗi.
+Patch của Flex: bản non-HA; UI chạy HTTP thuần dưới path `/argocd` (`server.insecure`, `server.rootpath`, `server.basehref`); Service `argocd-server` giữ ClusterIP; tắt dex và applicationset (`replicas: 0`) cho nhẹ node; đọc Git mỗi 60 giây; email khi `flex-apps` hỏng hoặc đồng bộ lỗi có thể bật, **mặc định tắt**.
 
 Truy cập: `https://flex.luyenhaidangit.pro/argocd`. Đường đi: Nginx Docker (flex-environment, đã chuyển mọi path vào NodePort `30080`, không cần sửa) → Nginx trong k8s (`manifests/nginx/configmap.yaml`, `location /argocd`) → Service `argocd-server.argocd`. **Chỉ host `flex.luyenhaidangit.pro` được vào `/argocd`; `api.luyenhaidangit.pro` cũng đi vào cùng NodePort nhưng nginx k8s trả 404 theo `Host` (map `$argocd_allowed`).** **Thứ tự:** cài Argo CD trước (`install-argocd.sh`), rồi mới `bash restart.sh nginx` để áp route; nginx k8s phân giải tên Service lúc khởi động, thiếu `argocd-server` thì pod nginx mới CrashLoop (rolling update giữ pod cũ phục vụ). Chưa qua Nginx thì dùng `kubectl -n argocd port-forward svc/argocd-server 8080:80` rồi mở `http://localhost:8080/argocd`.
 
@@ -53,6 +54,7 @@ Lưu ý:
 - Không mở thêm NodePort mới; NodePort `30080` hiện có vẫn cần firewall không cho Internet vào.
 - Application `flex` (nginx, postgres, jenkins-secret-sync) luôn sync tay. `flex-apps` sẽ bật `automated` ở lượt phát hành đầu, `prune` và `selfHeal` tắt. ConfigMap đổi không tự restart Pod: bấm Restart trên Argo CD.
 - Ngay sau khi áp lần đầu, `flex` báo các ứng dụng đã chuyển sang `flex-apps` là cần prune. **Không bấm Prune**: Sync `flex-apps` một lần thì trạng thái này hết.
+- **Bật email cảnh báo**: điền ba khóa `notification` ở OpenBao, đổi `replicas` của `argocd-notifications-controller` trong `argocd/install/kustomization.yaml` từ 0 thành 1, chạy lại `install-argocd.sh`. Tắt: đổi về 0 rồi chạy lại. Khi tắt không cần khóa nào; lỗi chỉ hiện trên giao diện Argo CD. Email GitHub gửi khi workflow triển khai lỗi không phụ thuộc công tắc này.
 - Đổi người nhận email (`notification` / `recipient` ở OpenBao) thì chạy lại `install-argocd.sh`: địa chỉ được gắn vào Application, không ghi vào repo công khai.
 - Nâng version: đổi tag `v3.5.7` trong `argocd/install/kustomization.yaml`, đọc release notes, kiểm tra lại thứ tự `ports[0]` của `argocd-server` rồi chạy lại script.
 
@@ -98,7 +100,7 @@ Nhập giá trị ở OpenBao, External Secrets Operator tự cập nhật Secre
 | `auth-service` / `jwt_secret_key` | Auth và Gateway, cùng một lần | Mọi người phải đăng nhập lại. Tối thiểu 32 ký tự |
 | `auth-service` / `db_password` | Auth, **ngay khi** đã đồng bộ | CronJob đổi mật khẩu trong database trong 2 phút; chậm restart thì kết nối mới bị từ chối. Tối thiểu 12 ký tự |
 | `auth-service` / `bootstrap_admin_password` | Không cần | Chỉ dùng khi chưa có admin nào, không đổi mật khẩu admin đã có. Tối thiểu 12 ký tự |
-| `notification` / `smtp_username`, `smtp_password` | Không cần | Gmail cần App Password. Tối thiểu 10 ký tự |
+| `notification` / `smtp_username`, `smtp_password` | Không cần | Chỉ dùng khi bật email cảnh báo. Gmail cần App Password. Tối thiểu 10 ký tự |
 | `notification` / `recipient` | Không cần | Chạy lại `bash argocd/install-argocd.sh` |
 
 Giá trị trống, quá ngắn hoặc còn `CHANGE_ME` bị từ chối: ExternalSecret đỏ, Secret cũ giữ nguyên. Xem khóa nào sai (log không chứa giá trị): `kubectl -n external-secrets logs deploy/external-secrets | grep 'at key'`. OpenBao bị khóa thì cũng đỏ và Secret cũ vẫn dùng được; sau khi mở khóa có thể chờ vài phút vì ESO giãn dần khoảng thử lại.
@@ -243,7 +245,7 @@ manifests/           # Manifest YAML thuần, mỗi app một thư mục, áp d�
   flex-api-gateway/  # configmap, service, deployment, networkpolicy, externalsecret
   flex-auth-service/ # configmap, service, deployment, networkpolicy, externalsecret
   flex-auth-db/      # role database của auth: configmap (SQL), cronjob, externalsecret
-  flex-secret-store/ # kho OpenBao cho ESO, bí mật gửi email
+  flex-secret-store/ # kho OpenBao cho ESO
   flex-microfrontend/ # service, deployment, networkpolicy
 scripts/             # Script vận hành (non-interactive, fail-fast); scripts/release/ do deploy.yml gọi
 tests/               # Kiểm thử script và SQL

@@ -71,9 +71,13 @@ patches:
         value: { flex.io/reconciliation: 60s-0s }
 
   # Email khi flex-apps hỏng hoặc đồng bộ lỗi (gồm bí mật không hợp lệ hoặc OpenBao không đọc được).
-  # Tài khoản SMTP và người nhận nằm trong argocd-notifications-secret do ESO ghi từ OpenBao.
+  # CÔNG TẮC EMAIL: replicas 0 = tắt, 1 = bật; sửa xong chạy lại argocd/install-argocd.sh. Bật thì cần đủ ba khóa `notification` ở OpenBao;
+  # tắt thì không cần. Tài khoản SMTP và người nhận nằm trong argocd-notifications-secret do ESO ghi từ OpenBao.
   - target: { kind: Deployment, name: argocd-notifications-controller }
     patch: |-
+      - op: add
+        path: /spec/replicas
+        value: 0
       - op: add
         path: /spec/template/spec/dnsConfig
         value:
