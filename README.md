@@ -52,7 +52,7 @@ Lưu ý:
 - Chính sách truy cập UI (hiện tại, mục đích học): cho phép mọi IP vào `/argocd`, chỉ có đăng nhập admin bảo vệ (Argo CD không có MFA sẵn). Rủi ro còn lại: Argo CD có quyền triển khai lên cluster.
 - Kế hoạch: sau này chỉ cấp truy cập `/argocd` cho các IP được phép (allowlist theo IP) ở Nginx Docker của `flex-environment`. Chưa thực hiện, chưa có cấu hình nào cho việc này.
 - Không mở thêm NodePort mới; NodePort `30080` hiện có vẫn cần firewall không cho Internet vào.
-- Application `flex` (nginx, postgres, jenkins-secret-sync) luôn sync tay. `flex-apps` sẽ bật `automated` ở lượt phát hành đầu, `prune` và `selfHeal` tắt. ConfigMap đổi không tự restart Pod: bấm Restart trên Argo CD.
+- Application `flex` (nginx, postgres, jenkins-secret-sync) luôn sync tay. `flex-apps` tự đồng bộ (`automated`), `prune` và `selfHeal` tắt. ConfigMap đổi không tự restart Pod: bấm Restart trên Argo CD.
 - Ngay sau khi áp lần đầu, `flex` báo các ứng dụng đã chuyển sang `flex-apps` là cần prune. **Không bấm Prune**: Sync `flex-apps` một lần thì trạng thái này hết.
 - **Bật email cảnh báo**: điền ba khóa `notification` ở OpenBao, đổi `replicas` của `argocd-notifications-controller` trong `argocd/install/kustomization.yaml` từ 0 thành 1, chạy lại `install-argocd.sh`. Tắt: đổi về 0 rồi chạy lại. Khi tắt không cần khóa nào; lỗi chỉ hiện trên giao diện Argo CD. Email GitHub gửi khi workflow triển khai lỗi không phụ thuộc công tắc này.
 - Đổi người nhận email (`notification` / `recipient` ở OpenBao) thì chạy lại `install-argocd.sh`: địa chỉ được gắn vào Application, không ghi vào repo công khai.

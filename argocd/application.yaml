@@ -44,6 +44,6 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: default
-  # Chưa bật tự đồng bộ. Bật ở lượt phát hành đầu, khi ba image và Secret của auth đã sẵn sàng (spec 000057, T044):
-  #   automated: { prune: false, selfHeal: false }
-  syncPolicy: {}
+  # Tự đồng bộ khi deploy.yml ghi tag mới. Không prune, không selfHeal: sửa tay trên cluster chỉ bị báo lệch.
+  syncPolicy:
+    automated: { prune: false, selfHeal: false }
