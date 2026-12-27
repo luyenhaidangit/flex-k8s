@@ -201,7 +201,7 @@ Luồng: trình duyệt → nginx Docker (TLS, `flex-environment`) → NodePort 
 1. PostgreSQL đã chạy, có database `flex_core` (`scripts/postgres-bootstrap.sh --flex-core`) và schema do pipeline của `flex-database` áp.
 2. Job Jenkins `common/openbao-sync` đã chạy (tạo khóa và ghi Secret `openbao-reader` vào k3s); các khóa ở mục "Đổi bí mật" đã có giá trị thật.
 3. Chạy `bash argocd/install-argocd.sh`, rồi `kubectl get externalsecret -A`: mọi dòng phải `Ready=True`.
-4. Trên GitHub, ba repo ứng dụng có secret `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `DEPLOY_DISPATCH_TOKEN` (fine-grained token chỉ trên `flex-k8s`, quyền Actions: Read and write). Bản gốc để chép: secret `github_actions` ở OpenBao; đổi token thì sửa ở đó rồi chép lại vào cả ba repo.
+4. Trên GitHub, ba repo ứng dụng có secret `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `DEPLOY_DISPATCH_TOKEN` (fine-grained token chỉ trên `flex-k8s`, quyền Actions: Read and write). Bản gốc để chép ở OpenBao: `dockerhub/username`, `dockerhub/access_token`, `github_actions/deploy_dispatch_token`; đổi token thì sửa ở đó rồi chép lại vào cả ba repo.
 5. Ba image đầu đã có trên Docker Hub và tag đã ghi vào manifest; bật `automated` cho `flex-apps` trong `argocd/application.yaml` rồi áp lại.
 
 `manifests/flex-auth-db/` có CronJob 2 phút một lần tạo role `flex_auth_app`, đồng bộ mật khẩu và quyền. Pod auth chờ đăng nhập được database rồi mới khởi động. Tên admin đầu tiên (`BootstrapAdmin__UserName`, `BootstrapAdmin__Email`) nằm trong `manifests/flex-auth-service/configmap.yaml`. Auth tạo admin khi khởi động nếu chưa có người dùng nào thuộc vai trò `Admin`; chạy lại không tạo trùng và không ghi đè mật khẩu.
