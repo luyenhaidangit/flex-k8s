@@ -24,6 +24,8 @@ if [ $# -gt 1 ]; then
   echo "!! Chỉ nhận tối đa 1 tên app." >&2
   exit 2
 elif [ $# -eq 1 ]; then
+  # Chỉ nhận tên thư mục: "app/" hay "./app" sẽ lọt qua bước từ chối bên dưới.
+  [[ "$1" =~ ^[a-z0-9-]+$ ]] || { echo "!! Tên app không hợp lệ: chỉ ghi tên thư mục, ví dụ 'nginx'." >&2; exit 2; }
   if [[ "$MANAGED" == *" $1 "* ]]; then
     echo "!! '$1' do Argo CD (flex-apps) quản lý. Đổi cấu hình: push lên main. Khởi động lại: bấm Restart trên Argo CD. Đổi phiên bản: chạy workflow 'Deploy dev'." >&2
     exit 2

@@ -133,7 +133,7 @@ Rollback: `kubectl rollout undo deployment/nginx`. Dọn dẹp: `kubectl delete 
 Thứ tự lần đầu (mật khẩu nguồn ở OpenBao secret `postgres`, thêm khóa theo `flex-environment/mounts/openbao/secrets.list`):
 
 ```bash
-# Tạo Secret trước, nếu không Pod kẹt CreateContainerConfigError: chạy job Jenkins infra/k8s-secret-sync (mục "Đồng bộ Secret postgres từ OpenBao" bên dưới).
+# Tạo Secret trước, nếu không Pod kẹt CreateContainerConfigError: chạy job Jenkins common/k8s-secret-sync (mục "Đồng bộ Secret postgres từ OpenBao" bên dưới).
 # Thủ công thay thế: bash set-secret.sh postgres-secret POSTGRES_PASSWORD HNX_DB_PASSWORD AUTH_DB_PASSWORD AGENT_DB_PASSWORD FLEX_IDENTITY_DB_PASSWORD
 bash restart.sh postgres                                                                                   # apply PVC, Service, NetworkPolicy, Deployment và chờ Ready
 bash scripts/postgres-bootstrap.sh                                                                         # tạo database/role, chạy lại an toàn
@@ -152,14 +152,14 @@ bash scripts/postgres-bootstrap.sh                                              
 Tài khoản quản trị `postgres` dùng khóa `POSTGRES_PASSWORD`. Ánh xạ khóa OpenBao (secret `postgres`) sang khóa Secret K8s: `admin_password` → `POSTGRES_PASSWORD`, `hnx_db_password` → `HNX_DB_PASSWORD`, `aspnetidentity_db_password` → `AUTH_DB_PASSWORD`, `agentdb_password` → `AGENT_DB_PASSWORD`, `flex_identity_db_password` → `FLEX_IDENTITY_DB_PASSWORD`.
 
 - Kết nối trong cluster: `postgres:5432`. Chỉ pod gắn nhãn `postgres-access: "true"` được vào (NetworkPolicy `postgres-allow-clients`). Từ máy dev (DataGrip, app chạy local): endpoint cố định `<IP-server>:30432` qua Service `postgres-nodeport` (NodePort). NetworkPolicy không lọc được NodePort từ ngoài, nên firewall host phải chỉ cho IP/VPN được phép vào cổng `30432` (kiểm tra từ máy khác: `nc -zv -w 5 <IP-server> 30432` phải `timed out` với IP không được phép). Image postgres chưa bật TLS: không để cổng này đi qua Internet, dùng VPN hoặc SSH tunnel cho tới khi có TLS. Debug đột xuất vẫn dùng được `kubectl port-forward svc/postgres 5432:5432`.
-- Mỗi role chỉ `CONNECT` được database của mình. Đổi mật khẩu: sửa giá trị ở OpenBao rồi chạy job `infra/k8s-secret-sync` với `APPLY` bật (job không khởi động lại Pod), hoặc sửa Secret bằng `set-secret.sh` (tự restart Deployment); sau đó khởi động lại Deployment `postgres` nếu Pod chưa nhận Secret mới và chạy lại `scripts/postgres-bootstrap.sh` để đồng bộ role.
+- Mỗi role chỉ `CONNECT` được database của mình. Đổi mật khẩu: sửa giá trị ở OpenBao rồi chạy job `common/k8s-secret-sync` với `APPLY` bật (job không khởi động lại Pod), hoặc sửa Secret bằng `set-secret.sh` (tự restart Deployment); sau đó khởi động lại Deployment `postgres` nếu Pod chưa nhận Secret mới và chạy lại `scripts/postgres-bootstrap.sh` để đồng bộ role.
 - Deployment dùng `strategy: Recreate`: cập nhật có gián đoạn ngắn. Rollback: `kubectl rollout undo deployment/postgres`. **Không xóa PVC** khi chưa xác nhận.
 - Image official tin kết nối loopback; kiểm tra quyền truy cập phải dùng pod thử có nhãn trên, kết nối TCP tới Service, không dùng `kubectl exec ... psql` trong pod postgres.
 - NetworkPolicy và StorageClass `local-path` chưa kiểm chứng trên cluster thật.
 
 ### Đồng bộ Secret postgres từ OpenBao
 
-Job Jenkins `infra/k8s-secret-sync` (script `flex-environment/jenkins/k8s-secret-sync.sh`) đọc các khóa mật khẩu được khai báo trong bảng ở trên từ OpenBao `flex/postgres` rồi tạo hoặc cập nhật Secret `postgres-secret` trong namespace `default` (một chiều OpenBao → cụm). Chạy tay, không có lịch:
+Job Jenkins `common/k8s-secret-sync` (script `flex-environment/jenkins/k8s-secret-sync.sh`) đọc các khóa mật khẩu được khai báo trong bảng ở trên từ OpenBao `flex/postgres` rồi tạo hoặc cập nhật Secret `postgres-secret` trong namespace `default` (một chiều OpenBao → cụm). Chạy tay, không có lịch:
 
 - `APPLY` tắt (mặc định): chỉ báo từng key `chưa có Secret`, `thiếu key`, `khớp` hoặc `lệch`, không ghi gì.
 - `APPLY` bật: tạo Secret nếu chưa có, hoặc chỉ vá key lệch (key khác trong Secret giữ nguyên). Chạy lại khi đã khớp thì báo "không đổi".
@@ -248,7 +248,7 @@ Mỗi NodePort mở thêm một cổng trên node; mở thêm cổng phải hỏ
 ## Cấu trúc
 
 ```text
-manifests/           # Manifest YAML thuần, mỗi app một thư mục, áp dụng bằng kubectl apply -f manifests/<app>/
+manifests/           # Manifest YAML thuần, mỗi app một thư mục; hạ tầng áp bằng restart.sh <app>, thư mục của flex-apps do Argo CD áp
   nginx/             # <kind>.yaml: configmap, service, deployment
   postgres/          # pvc, service, deployment, networkpolicy
   flex-api-gateway/  # configmap, service, deployment, networkpolicy, externalsecret

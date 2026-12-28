@@ -183,7 +183,7 @@ restart() { PATH="$temp/bin:$PATH" bash "$repo/restart.sh" "$@" >/dev/null 2>&1;
 restart || fail "restart.sh không tham số"
 [ "$(cut -d/ -f2 "$temp/applied" | sort -u | tr '\n' ' ')" = "jenkins-secret-sync nginx postgres " ] || fail "restart.sh chỉ được áp hạ tầng"
 : > "$temp/applied"
-for app in flex-agent-service flex-agent-db flex-auth-service flex-auth-db flex-api-gateway flex-microfrontend flex-secret-store; do
+for app in flex-agent-service flex-agent-db flex-auth-service flex-auth-db flex-api-gateway flex-microfrontend flex-secret-store flex-auth-service/ ./flex-auth-service; do
   if restart $app; then fail "restart.sh phải từ chối $app"; fi
 done
 [ ! -s "$temp/applied" ] || fail "từ chối thì không được áp gì"
