@@ -57,7 +57,7 @@ spec:
               memory: "64Mi"
       containers:
         - name: flex-agent-service
-          image: luyenhaidangit/flex-agent-service:sha-66ab8588f58d # chỉ workflow deploy.yml sửa tag (sha-<12 ký tự commit>)
+          image: luyenhaidangit/flex-agent-service:sha-e84c45d37403 # chỉ workflow deploy.yml sửa tag (sha-<12 ký tự commit>)
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
