@@ -6,7 +6,7 @@ metadata:
   labels:
     app: flex-agent-service
   annotations:
-    flex.io/release-seq: "1" # số thứ tự lượt phát hành từ CI; chỉ workflow deploy.yml sửa
+    flex.io/release-seq: "2" # số thứ tự lượt phát hành từ CI; chỉ workflow deploy.yml sửa
 spec:
   replicas: 1 # server dev ít RAM; đo bằng kubectl top trước khi tăng
   revisionHistoryLimit: 2 # chỉ giữ 2 ReplicaSet cũ để rollback (mặc định 10 làm rối cây Argo CD); không đặt 0 vì mất rollout undo
@@ -57,7 +57,7 @@ spec:
               memory: "64Mi"
       containers:
         - name: flex-agent-service
-          image: luyenhaidangit/flex-agent-service:sha-e84c45d37403 # chỉ workflow deploy.yml sửa tag (sha-<12 ký tự commit>)
+          image: luyenhaidangit/flex-agent-service:sha-351303eff17b # chỉ workflow deploy.yml sửa tag (sha-<12 ký tự commit>)
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
