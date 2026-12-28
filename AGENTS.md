@@ -15,6 +15,8 @@ bash restart.sh <app>                             # hạ tầng: apply manifests
 bash set-secret.sh <secret> KEY [KEY...]          # tạo/cập nhật Secret không do ESO quản lý
 bash tests/release.test.sh                        # test scripts/release/
 bash tests/auth-db-access.test.sh                 # test SQL quyền của auth (cần Docker)
+bash tests/agent-db-access.test.sh                # test SQL quyền của Agent (cần Docker)
+bash tests/check-image.test.sh                    # test kiểm tra image trước khi công bố (cần Docker)
 bash scripts/cluster-info.sh [-A|<namespace>]     # chỉ đọc
 ```
 
@@ -27,7 +29,7 @@ Chi tiết vận hành từng dịch vụ nằm trong `README.md`.
 - Tên app = tên thư mục = tên Deployment = label `app` (`restart.sh` dựa vào đây). Mẫu chuẩn: `manifests/flex-microfrontend/deployment.yaml`.
 - Không dùng Kustomize/Helm trừ khi người dùng yêu cầu. Ngoại lệ đã được yêu cầu: `argocd/install/` dùng Kustomize để cài Argo CD bản pin version; `argocd/platform/` dùng Helm chart ghim phiên bản do Argo CD render.
 - Image pin version cụ thể; không dùng `latest`. Mọi Deployment khai báo `revisionHistoryLimit` rõ ràng (hiện là `2`).
-- Ba ứng dụng (`flex-auth-service`, `flex-api-gateway`, `flex-microfrontend`) thuộc Application `flex-apps`; chỉ `deploy.yml` sửa dòng `image:` và annotation `flex.io/release-seq` của chúng. Chỉ `dev` tự triển khai. Thêm thư mục ứng dụng thì sửa cả `exclude` và `include` trong `argocd/application.yaml`.
+- Bốn ứng dụng (`flex-auth-service`, `flex-api-gateway`, `flex-microfrontend`, `flex-agent-service`) thuộc Application `flex-apps`; chỉ `deploy.yml` sửa dòng `image:` và annotation `flex.io/release-seq` của chúng. Chỉ `dev` tự triển khai. Thêm thư mục ứng dụng thì sửa cả `exclude` và `include` trong `argocd/application.yaml`.
 - Bí mật ứng dụng khai báo bằng `externalsecret.yaml` đọc từ OpenBao; mỗi Secret chỉ có một nơi ghi. Chặn giá trị ngắn bằng `index .khoá N`, không dùng `slice` (ESO thay bằng hàm khác).
 - `.github/workflows/app-build.yml` được các repo ứng dụng gọi ở `@main`: đổi đầu vào phải giữ tương thích; không để luồng `publish: false` nhận secret.
 - Tên file không quyết định thứ tự apply (`kubectl apply -f <thư mục>` theo chữ cái, Argo CD theo kind; Kubernetes tự reconcile). Chỉ `Namespace`/CRD bắt buộc có trước: đặt tên `00-namespace.yaml`.

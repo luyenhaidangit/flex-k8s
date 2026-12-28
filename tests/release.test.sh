@@ -16,7 +16,7 @@ file() { echo "$temp/work/manifests/$1/deployment.yaml"; }
 
 # --- set-image.sh ---
 new_root work
-for app in flex-auth-service flex-api-gateway flex-microfrontend; do
+for app in flex-auth-service flex-api-gateway flex-microfrontend flex-agent-service; do
   original="$(cat "$(file $app)")"
   old="$(sed -nE "s|^ +image: luyenhaidangit/$app:([^ ]+).*|\1|p" "$(file $app)")"
   base="$(sed -nE 's|^ +flex\.io/release-seq: "([0-9]+)".*|\1|p' "$(file $app)")"
@@ -85,8 +85,23 @@ const [dir] = process.argv.slice(2);
 const read = (name) => { try { return fs.readFileSync(`${dir}/${name}`, 'utf8'); } catch { return ''; } };
 const server = require('http').createServer((req, res) => {
   if (req.url === '/api/auth/login' && req.method === 'POST') {
-    const [status, body] = read('login').split('|');
-    res.writeHead(Number(status)); return res.end(body);
+    let text = '';
+    req.on('data', (chunk) => { text += chunk; });
+    req.on('end', () => {
+      // Tài khoản release-check: đúng mật khẩu mới được token. Tài khoản khác: theo file "login".
+      const request = JSON.parse(text);
+      let [status, body] = read('login').split('|');
+      if (request.userName === 'release-check') {
+        const accepted = request.password === read('password');
+        [status, body] = accepted ? ['200', '{"data":{"accessToken":"test-token"}}'] : ['400', '{"errorCode":"INVALID_CREDENTIALS"}'];
+      }
+      res.writeHead(Number(status)); res.end(body);
+    });
+    return;
+  }
+  if (req.url === '/api/v1/agents') {
+    const accepted = req.headers.authorization === 'Bearer test-token';
+    res.writeHead(accepted ? Number(read('agents')) : 401); return res.end();
   }
   const mode = read('version');
   if (!mode) { res.writeHead(200); return res.end('<!doctype html><title>Flex</title>'); }
@@ -121,6 +136,32 @@ state $A '502|'; SECONDS=0
 state ",$B" "$OK"
 for _ in 1 2; do [ "$(bash "$repo/scripts/release/verify.sh" --current flex-microfrontend)" = $B ] || fail "--current phải thử lại"; done
 
+# --- flex-agent-service: xác nhận bằng phiên đăng nhập của release-check ---
+# Mật khẩu có ký tự đặc biệt để chắc chắn được đưa vào JSON đúng cách.
+agent_password='Test "only" \\ password'
+printf '%s' "$agent_password" > "$temp/password"
+export RELEASE_CHECK_PASSWORD="$agent_password"
+agents() { printf '%s' "$1" > "$temp/agents"; }
+state $A "$OK"; agents 200
+[ "$(VERIFY_TIMEOUT=60 verify flex-agent-service $A)" = 0 ] || fail "agent: phải đạt"
+for status in 401 500; do
+  agents $status; [ "$(VERIFY_TIMEOUT=8 verify flex-agent-service $A)" = 11 ] || fail "agent: danh sách trả $status"
+done
+agents 200
+[ "$(RELEASE_CHECK_PASSWORD=sai VERIFY_TIMEOUT=8 verify flex-agent-service $A)" = 11 ] || fail "agent: đăng nhập kiểm tra bị từ chối"
+[ "$(RELEASE_CHECK_PASSWORD= verify flex-agent-service $A)" = 2 ] || fail "agent: thiếu RELEASE_CHECK_PASSWORD"
+for status in 200 500; do
+  agents $status
+  out="$(VERIFY_TIMEOUT=8 bash "$repo/scripts/release/verify.sh" flex-agent-service $A 2>&1 || true)"
+  [[ "$out" != *test-token* && "$out" != *password* ]] || fail "agent: đầu ra chứa token hoặc mật khẩu"
+done
+agents 200
+state '' "$OK"; [ -z "$(bash "$repo/scripts/release/verify.sh" --current flex-agent-service)" ] || fail "agent: chưa có bản tốt thì in rỗng"
+state $B "$OK"
+agent_declared() { git -C "$temp/remote.git" show main:manifests/flex-agent-service/deployment.yaml | sed -nE 's|^ +image: luyenhaidangit/flex-agent-service:([^ ]+).*|\1|p'; }
+out="$(VERIFY_TIMEOUT=60 RELEASE_ROOT="$temp/clone" bash "$repo/scripts/release/rollback.sh" flex-agent-service $A $C $B 2>/dev/null | field outcome)"
+[[ "$out" == "Đã quay về bản cũ"* ]] && [ "$(agent_declared)" = $B ] || fail "agent: phải quay về bản cũ"
+
 # --- rollback.sh: về bản đang chạy trước khi triển khai, không phải tag ghi trong Git nếu hai bên lệch nhau ---
 rollback() { RELEASE_ROOT="$temp/clone" bash "$repo/scripts/release/rollback.sh" "$@" 2>/dev/null | field outcome; }
 declared() { git -C "$temp/remote.git" show main:manifests/flex-api-gateway/deployment.yaml | sed -nE 's|^ +image: luyenhaidangit/flex-api-gateway:([^ ]+).*|\1|p'; }
@@ -142,7 +183,7 @@ restart() { PATH="$temp/bin:$PATH" bash "$repo/restart.sh" "$@" >/dev/null 2>&1;
 restart || fail "restart.sh không tham số"
 [ "$(cut -d/ -f2 "$temp/applied" | sort -u | tr '\n' ' ')" = "jenkins-secret-sync nginx postgres " ] || fail "restart.sh chỉ được áp hạ tầng"
 : > "$temp/applied"
-for app in flex-auth-service flex-auth-db flex-api-gateway flex-microfrontend flex-secret-store; do
+for app in flex-agent-service flex-agent-db flex-auth-service flex-auth-db flex-api-gateway flex-microfrontend flex-secret-store; do
   if restart $app; then fail "restart.sh phải từ chối $app"; fi
 done
 [ ! -s "$temp/applied" ] || fail "từ chối thì không được áp gì"

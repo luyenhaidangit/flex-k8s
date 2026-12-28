@@ -1,0 +1,21 @@
+# ConfigMap: cấu hình không nhạy cảm, nạp vào container qua envFrom
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flex-agent-service-config
+  labels:
+    app: flex-agent-service
+data:
+  ASPNETCORE_ENVIRONMENT: "Production"
+  Serilog__MinimumLevel__Default: "Information"
+  JwtSettings__Issuer: "luyenhaidangit"
+  JwtSettings__Audience: "flex"
+  # Redis và Ollama chưa triển khai trong cụm (spec 000059): trỏ 127.0.0.1 để thao tác kênh và trò chuyện báo lỗi ngay,
+  # phần quản lý Agent không dùng tới. abortConnect=false để dịch vụ vẫn khởi động.
+  ConnectionStrings__Redis: "127.0.0.1:6379,abortConnect=false,connectTimeout=1000"
+  Ai__Ollama__BaseUrl: "http://127.0.0.1:11434/"
+  # Địa chỉ callback phải là HTTPS tuyệt đối, dịch vụ kiểm tra khi khởi động.
+  Meta__FacebookRedirectUri: "https://flex.luyenhaidangit.pro/api/channels/facebook/callback"
+  Meta__InstagramRedirectUri: "https://flex.luyenhaidangit.pro/api/channels/instagram/callback"
+  Meta__FrontendCallbackBaseUrl: "https://flex.luyenhaidangit.pro/agents"
+  App__FrontendBaseUrl: "https://flex.luyenhaidangit.pro"

@@ -1,0 +1,109 @@
+# Deployment: giữ N pod chạy, tự tạo lại khi chết, rolling update khi đổi image
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flex-agent-service
+  labels:
+    app: flex-agent-service
+  annotations:
+    flex.io/release-seq: "1" # số thứ tự lượt phát hành từ CI; chỉ workflow deploy.yml sửa
+spec:
+  replicas: 1 # server dev ít RAM; đo bằng kubectl top trước khi tăng
+  revisionHistoryLimit: 2 # chỉ giữ 2 ReplicaSet cũ để rollback (mặc định 10 làm rối cây Argo CD); không đặt 0 vì mất rollout undo
+  # Tìm pod theo label; phải khớp template.metadata.labels
+  selector:
+    matchLabels:
+      app: flex-agent-service
+  template:
+    metadata:
+      labels:
+        app: flex-agent-service
+        postgres-access: "true" # được NetworkPolicy của PostgreSQL cho phép kết nối cổng 5432
+    spec:
+      # Chờ role flex_agent_app đăng nhập được flex_core (CronJob flex-agent-db-access tạo và đồng bộ mật khẩu) rồi mới chạy Agent.
+      initContainers:
+        - name: wait-database
+          image: postgres:16.16-alpine # khớp manifests/postgres/deployment.yaml
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              until psql -X -q -h postgres -U flex_agent_app -d flex_core -c 'SELECT 1' >/dev/null 2>&1; do
+                echo "Chờ flex_agent_app đăng nhập được flex_core..."
+                sleep 5
+              done
+          env:
+            - name: PGCONNECT_TIMEOUT
+              value: "5"
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: flex-agent-db-secret
+                  key: password
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 70
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: "10m"
+              memory: "16Mi"
+            limits:
+              memory: "64Mi"
+      containers:
+        - name: flex-agent-service
+          image: luyenhaidangit/flex-agent-service:sha-e84c45d37403 # chỉ workflow deploy.yml sửa tag (sha-<12 ký tự commit>)
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: flex-agent-service-config
+            # Secret do External Secrets Operator tạo từ OpenBao (externalsecret.yaml).
+            # Thiếu Secret -> Pod kẹt CreateContainerConfigError.
+            - secretRef:
+                name: flex-agent-service-secret
+          # Image đã chạy user không phải root (Dockerfile: USER $APP_UID); đây là lớp siết thêm ở runtime.
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests: # đảm bảo, dùng để chọn node
+              cpu: "50m"
+              memory: "128Mi"
+            limits: # trần: vượt memory -> OOMKilled
+              memory: "320Mi" # ước lượng, chưa đo; OOMKilled thì nâng
+          # Startup: chờ app khởi động xong mới bật liveness/readiness
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 24 # tối đa ~120s để khởi động
+          # Readiness: lỗi -> loại khỏi Service (không restart)
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+            successThreshold: 1
+          # Liveness: lỗi -> restart container
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3

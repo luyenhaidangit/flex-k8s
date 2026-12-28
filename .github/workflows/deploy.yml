@@ -9,7 +9,7 @@ on:
         description: Ứng dụng
         required: true
         type: choice
-        options: [flex-auth-service, flex-api-gateway, flex-microfrontend]
+        options: [flex-auth-service, flex-api-gateway, flex-microfrontend, flex-agent-service]
       tag:
         description: Tag image, dạng sha-<12 ký tự commit>
         required: true
@@ -50,8 +50,14 @@ jobs:
         with:
           ref: main
       - name: Kiểm tra đầu vào
+        env:
+          HAS_RELEASE_CHECK: ${{ secrets.RELEASE_CHECK_PASSWORD != '' }}
         run: |
           set -euo pipefail
+          # Thiếu mật khẩu thì không xác nhận được bản mới, nên dừng trước khi ghi tag.
+          if [ "$APP" = flex-agent-service ] && [ "$HAS_RELEASE_CHECK" != true ]; then
+            echo "::error::Thiếu secret RELEASE_CHECK_PASSWORD của repo flex-k8s."; exit 1
+          fi
           [[ "$TAG" =~ ^sha-[0-9a-f]{12}$ ]] || { echo "::error::Tag phải có dạng sha-<12 ký tự hex>."; exit 1; }
           if [ "$SOURCE" = ci ]; then
             [[ "$SEQ" =~ ^[1-9][0-9]{0,9}$ ]] || { echo "::error::source=ci cần seq là số nguyên dương."; exit 1; }
@@ -71,6 +77,8 @@ jobs:
       - name: Kiểm tra bản mới
         id: verify
         if: steps.update.outputs.result != 'skipped'
+        env:
+          RELEASE_CHECK_PASSWORD: ${{ inputs.app == 'flex-agent-service' && secrets.RELEASE_CHECK_PASSWORD || '' }}
         run: bash scripts/release/verify.sh "$APP" "$TAG"
       - name: Trả lại tag cũ
         id: rollback
@@ -78,6 +86,7 @@ jobs:
         env:
           OLD_TAG: ${{ steps.update.outputs.old_tag }}
           BEFORE: ${{ steps.before.outputs.version }}
+          RELEASE_CHECK_PASSWORD: ${{ inputs.app == 'flex-agent-service' && secrets.RELEASE_CHECK_PASSWORD || '' }}
         run: |
           set -euo pipefail
           out="$(bash scripts/release/rollback.sh "$APP" "$TAG" "$OLD_TAG" "$BEFORE")"

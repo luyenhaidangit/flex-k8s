@@ -1,0 +1,14 @@
+# Service: địa chỉ ổn định cho pod Agent; gateway gọi http://flex-agent-service:8080 (khớp đích trong yarp.json của flex-api-gateway)
+apiVersion: v1
+kind: Service
+metadata:
+  name: flex-agent-service
+  labels:
+    app: flex-agent-service
+spec:
+  type: ClusterIP # chỉ trong cluster
+  selector: # chọn pod theo label; lệch label -> Endpoints trống
+    app: flex-agent-service
+  ports:
+    - port: 8080
+      targetPort: 8080 # port của container

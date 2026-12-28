@@ -1,6 +1,6 @@
 # Hai Application của ArgoCD đọc manifests/ của repo này (YAML thuần, không Helm/Kustomize):
 #   - flex     : hạ tầng (nginx, postgres, jenkins-secret-sync), luôn đồng bộ tay;
-#   - flex-apps: ba ứng dụng và bí mật của chúng.
+#   - flex-apps: bốn ứng dụng và bí mật của chúng.
 # Thêm thư mục ứng dụng mới thì sửa cả `exclude` của flex và `include` của flex-apps cho khớp nhau.
 # Áp dụng một lần (sau khi đã cài ArgoCD vào namespace argocd): kubectl apply -n argocd -f argocd/application.yaml
 # Nằm ngoài manifests/ để Application không tự đồng bộ chính nó và restart.sh không apply file này.
@@ -18,7 +18,7 @@ spec:
     path: manifests
     directory:
       recurse: true # manifests/<app>/*.yaml nằm trong thư mục con; mặc định Argo CD không đọc thư mục con
-      exclude: "{flex-auth-service/*,flex-auth-db/*,flex-api-gateway/*,flex-microfrontend/*,flex-secret-store/*}"
+      exclude: "{flex-auth-service/*,flex-auth-db/*,flex-api-gateway/*,flex-microfrontend/*,flex-secret-store/*,flex-agent-service/*,flex-agent-db/*}"
   destination:
     server: https://kubernetes.default.svc # cluster chứa ArgoCD (k3s 1 node)
     namespace: default # khớp hiện trạng: nginx và flex-api-gateway đang ở default
@@ -40,7 +40,7 @@ spec:
     path: manifests
     directory:
       recurse: true
-      include: "{flex-auth-service/*,flex-auth-db/*,flex-api-gateway/*,flex-microfrontend/*,flex-secret-store/*}"
+      include: "{flex-auth-service/*,flex-auth-db/*,flex-api-gateway/*,flex-microfrontend/*,flex-secret-store/*,flex-agent-service/*,flex-agent-db/*}"
   destination:
     server: https://kubernetes.default.svc
     namespace: default

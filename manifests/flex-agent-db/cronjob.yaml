@@ -1,0 +1,62 @@
+# CronJob: 2 phút một lần đồng bộ role flex_agent_app (mật khẩu, quyền) trên flex_core theo Secret. Phủ cả lần đầu và khi đổi mật khẩu.
+# Chỉ Pod này cầm mật khẩu quản trị database; Agent không nhận mật khẩu đó.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: flex-agent-db-access
+  labels:
+    app: flex-agent-db
+spec:
+  schedule: "*/2 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 60
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0 # lượt sau chạy lại
+      activeDeadlineSeconds: 90
+      template:
+        metadata:
+          labels:
+            app: flex-agent-db
+            postgres-access: "true" # được NetworkPolicy của PostgreSQL cho phép kết nối cổng 5432
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          containers:
+            - name: access
+              image: postgres:16.16-alpine # khớp manifests/postgres/deployment.yaml
+              imagePullPolicy: IfNotPresent
+              command: ["psql", "-X", "-q", "-h", "postgres", "-U", "postgres", "-d", "flex_core", "-f", "/sql/access.sql"]
+              env:
+                - name: PGCONNECT_TIMEOUT
+                  value: "10"
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef: { name: postgres-secret, key: POSTGRES_PASSWORD }
+                - name: APP_DB_PASSWORD
+                  valueFrom:
+                    secretKeyRef: { name: flex-agent-db-secret, key: password }
+              volumeMounts:
+                - name: sql
+                  mountPath: /sql
+                  readOnly: true
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 70
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+                seccompProfile:
+                  type: RuntimeDefault
+              resources:
+                requests:
+                  cpu: "10m"
+                  memory: "16Mi"
+                limits:
+                  memory: "64Mi"
+          volumes:
+            - name: sql
+              configMap:
+                name: flex-agent-db-access

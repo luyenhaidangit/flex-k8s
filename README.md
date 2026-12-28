@@ -2,7 +2,7 @@
 
 Cấu hình môi trường Kubernetes cho Flex platform. Repo này chứa manifest YAML thuần (không dùng Kustomize/Helm) và script vận hành; hai ngoại lệ: `argocd/install/` dùng Kustomize để cài Argo CD và `argocd/platform/` dùng Helm chart ghim phiên bản do Argo CD render. Mã nguồn service nằm ở các repo riêng.
 
-> Trạng thái: có manifest cho bộ dịch vụ nền tảng (`nginx`, `flex-api-gateway`, `flex-auth-service`, `flex-microfrontend`) và PostgreSQL; nginx chuyển `/` tới giao diện web, `/api/` tới gateway. Đang chạy trên server dev (k3s 1 node) từ 2026-12-27; dựng cluster mới thì theo mục "Triển khai bộ dịch vụ nền tảng".
+> Trạng thái: có manifest cho bộ dịch vụ nền tảng (`nginx`, `flex-api-gateway`, `flex-auth-service`, `flex-microfrontend`, `flex-agent-service`) và PostgreSQL; nginx chuyển `/` tới giao diện web, `/api/` tới gateway. Đang chạy trên server dev (k3s 1 node) từ 2026-12-27; dựng cluster mới thì theo mục "Triển khai bộ dịch vụ nền tảng". `flex-agent-service` đã viết manifest, chưa triển khai (spec `000059`).
 
 ## Cài công cụ (Ubuntu/WSL2)
 
@@ -70,7 +70,7 @@ Deployment đổi thì k8s tự rolling update; ConfigMap đổi thì script `ro
 
 ## Phát hành ứng dụng
 
-Áp dụng cho `flex-auth-service`, `flex-api-gateway`, `flex-microfrontend`. Chỉ môi trường `dev` tự triển khai.
+Áp dụng cho `flex-auth-service`, `flex-api-gateway`, `flex-microfrontend`, `flex-agent-service`. Chỉ môi trường `dev` tự triển khai.
 
 ```text
 merge vào main → GitHub Actions của repo ứng dụng: test, build, push sha-<12 ký tự commit>
@@ -79,27 +79,32 @@ merge vào main → GitHub Actions của repo ứng dụng: test, build, push sh
       └ không đạt: ghi lại tag cũ, workflow báo lỗi, GitHub gửi email cho người kích hoạt
 ```
 
-- **Xem phiên bản đang chạy**: `/version.json` (giao diện), `/api/version` (gateway), `/api/auth/version` (auth) tại `https://flex.luyenhaidangit.pro`.
+- **Xem phiên bản đang chạy**: `/version.json` (giao diện), `/api/version` (gateway), `/api/auth/version` (auth), `/api/v1/agents/version` (agent) tại `https://flex.luyenhaidangit.pro`.
 - **Quay lại bản cũ**: GitHub → Actions → *Deploy dev* → Run workflow, chọn ứng dụng, nhập tag cũ (lấy trong lịch sử commit `deploy(<app>): ...`), giữ `source=manual`. Không build lại. Lần merge kế tiếp sẽ triển khai bản mới như thường.
 - **Migration database** đi trước, bằng pipeline của `flex-database`, và phải tương thích với bản ứng dụng liền trước: quay lại bản cũ không hoàn tác migration.
 - **Sửa tay trên cluster** chỉ dành cho sự cố khẩn cấp và phải đưa lại vào Git ngay sau đó. Argo CD báo lệch nhưng không tự ghi đè; lần đồng bộ sau sẽ ghi đè.
-- Không sửa tay dòng `image:` và annotation `flex.io/release-seq` của ba ứng dụng.
+- Không sửa tay dòng `image:` và annotation `flex.io/release-seq` của bốn ứng dụng.
+- **Kiểm tra sau triển khai của Agent** đăng nhập bằng tài khoản `release-check` (Auth tự tạo, không vai trò) rồi đọc danh sách Agent; cần secret `RELEASE_CHECK_PASSWORD` của repo này, thiếu thì `deploy.yml` dừng trước khi ghi tag.
+- **Image của Agent** được `scripts/release/check-image.sh` kiểm tra trước khi push: cấu hình còn giá trị mật khẩu, token, khóa thì dừng.
 
-Kiểm thử script: `bash tests/release.test.sh`, `bash tests/auth-db-access.test.sh` (cần Docker).
+Kiểm thử script: `bash tests/release.test.sh`, `bash tests/auth-db-access.test.sh`, `bash tests/agent-db-access.test.sh`, `bash tests/check-image.test.sh` (ba bài sau cần Docker).
 
 ## Đổi bí mật
 
 Nhập giá trị ở OpenBao, External Secrets Operator tự cập nhật Secret trong cluster (chu kỳ 2 phút). Pod đang chạy **giữ giá trị cũ** tới khi được khởi động lại; lần cài đầu thì Pod tự chạy khi Secret xuất hiện.
 
 1. Nhập giá trị ở OpenBao (đổi nhiều khóa thì nhập hết rồi mới làm bước 3).
-2. Trên Argo CD, mở `flex-apps`, chờ ExternalSecret xanh và vừa đồng bộ. Đổi `db_password` thì chờ **cả hai** `flex-auth-service-secret` và `flex-auth-db-secret`: chúng đồng bộ riêng, restart sớm thì Auth và database dùng hai mật khẩu khác nhau.
+2. Trên Argo CD, mở `flex-apps`, chờ ExternalSecret xanh và vừa đồng bộ. Đổi `db_password` thì chờ **cả hai** `flex-auth-service-secret` và `flex-auth-db-secret`: chúng đồng bộ riêng, restart sớm thì Auth và database dùng hai mật khẩu khác nhau. Tương tự với `flex-agent-service-secret` và `flex-agent-db-secret`.
 3. Mở Deployment cần đổi, chọn **Restart**. Pod mới sẵn sàng rồi Pod cũ mới dừng.
 
 | Khóa ở OpenBao | Khởi động lại | Lưu ý |
 | --- | --- | --- |
-| `auth-service` / `jwt_secret_key` | Auth và Gateway, cùng một lần | Mọi người phải đăng nhập lại. Tối thiểu 32 ký tự |
+| `auth-service` / `jwt_secret_key` | Auth, Gateway và Agent, cùng một lần | Mọi người phải đăng nhập lại. Tối thiểu 32 ký tự. Xong thì chạy *Deploy dev* cho `flex-agent-service` với tag đang chạy để xác nhận phiên đăng nhập |
 | `auth-service` / `db_password` | Auth, **ngay khi** đã đồng bộ | CronJob đổi mật khẩu trong database trong 2 phút; chậm restart thì kết nối mới bị từ chối. Tối thiểu 12 ký tự |
 | `auth-service` / `bootstrap_admin_password` | Không cần | Chỉ dùng khi chưa có admin nào, không đổi mật khẩu admin đã có. Tối thiểu 12 ký tự |
+| `auth-service` / `release_check_password` | Auth | Chép lại sang secret `RELEASE_CHECK_PASSWORD` của `flex-k8s`. Tối thiểu 12 ký tự |
+| `agent-service` / `db_password` | Agent, **ngay khi** đã đồng bộ | CronJob đổi mật khẩu trong database trong 2 phút. Tối thiểu 12 ký tự |
+| `agent-service` / `token_encryption_key` | Agent | 64 ký tự hex (`openssl rand -hex 32`). Các kênh đã kết nối phải kết nối lại |
 | `notification` / `smtp_username`, `smtp_password` | Không cần | Chỉ dùng khi bật email cảnh báo. Gmail cần App Password. Tối thiểu 10 ký tự |
 | `notification` / `recipient` | Không cần | Chạy lại `bash argocd/install-argocd.sh` |
 
@@ -194,17 +199,21 @@ Chuỗi base64 in ra là giá trị của khóa `k3s_sync_kubeconfig` (secret `j
 
 ## Triển khai bộ dịch vụ nền tảng
 
-Luồng: trình duyệt → nginx Docker (TLS, `flex-environment`) → NodePort `30080` → nginx k8s. Trong nginx k8s, `/` đi tới `flex-microfrontend`, `/api/` tới `flex-api-gateway`, gateway chuyển `/api/auth/**` tới `flex-auth-service` (Service cổng `8080`), auth lưu người dùng ở database `flex_core` của PostgreSQL bằng role `flex_auth_app` (chỉ đọc, ghi dữ liệu). Đặc tả: `specs/000046-core-services-bootstrap`, `specs/000057-automate-app-cicd` ở `flex-workstation`.
+Luồng: trình duyệt → nginx Docker (TLS, `flex-environment`) → NodePort `30080` → nginx k8s. Trong nginx k8s, `/` đi tới `flex-microfrontend`, `/api/` tới `flex-api-gateway`, gateway chuyển `/api/auth/**` tới `flex-auth-service` và `/api/v1/agents/**`, `/api/channels/**` tới `flex-agent-service` (Service cổng `8080`), auth lưu người dùng ở database `flex_core` của PostgreSQL bằng role `flex_auth_app` (chỉ đọc, ghi dữ liệu). Đặc tả: `specs/000046-core-services-bootstrap`, `specs/000057-automate-app-cicd`, `specs/000059-deploy-agent-service` ở `flex-workstation`.
 
 **Lần đầu trên một cluster:**
 
 1. PostgreSQL đã chạy, có database `flex_core` (`scripts/postgres-bootstrap.sh --flex-core`) và schema do pipeline của `flex-database` áp.
 2. Job Jenkins `common/openbao-sync` đã chạy (tạo khóa và ghi Secret `openbao-reader` vào k3s); các khóa ở mục "Đổi bí mật" đã có giá trị thật.
 3. Chạy `bash argocd/install-argocd.sh`, rồi `kubectl get externalsecret -A`: mọi dòng phải `Ready=True`.
-4. Trên GitHub, ba repo ứng dụng có secret `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `DEPLOY_DISPATCH_TOKEN` (fine-grained token chỉ trên `flex-k8s`, quyền Actions: Read and write). Bản gốc để chép ở OpenBao: `dockerhub/username`, `dockerhub/access_token`, `github_actions/deploy_dispatch_token`; đổi token thì sửa ở đó rồi chép lại vào cả ba repo.
-5. Ba image đầu đã có trên Docker Hub và tag đã ghi vào manifest; bật `automated` cho `flex-apps` trong `argocd/application.yaml` rồi áp lại.
+4. Trên GitHub, bốn repo ứng dụng có secret `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `DEPLOY_DISPATCH_TOKEN` (fine-grained token chỉ trên `flex-k8s`, quyền Actions: Read and write). Bản gốc để chép ở OpenBao: `dockerhub/username`, `dockerhub/access_token`, `github_actions/deploy_dispatch_token`; đổi token thì sửa ở đó rồi chép lại vào cả bốn repo. Repo `flex-k8s` có secret `RELEASE_CHECK_PASSWORD`.
+5. Các image đầu đã có trên Docker Hub và tag đã ghi vào manifest; bật `automated` cho `flex-apps` trong `argocd/application.yaml` rồi áp lại.
 
 `manifests/flex-auth-db/` có CronJob 2 phút một lần tạo role `flex_auth_app`, đồng bộ mật khẩu và quyền. Pod auth chờ đăng nhập được database rồi mới khởi động. Tên admin đầu tiên (`BootstrapAdmin__UserName`, `BootstrapAdmin__Email`) nằm trong `manifests/flex-auth-service/configmap.yaml`. Auth tạo admin khi khởi động nếu chưa có người dùng nào thuộc vai trò `Admin`; chạy lại không tạo trùng và không ghi đè mật khẩu.
+
+`manifests/flex-agent-db/` làm tương tự cho role `flex_agent_app`, nhưng chỉ cấp quyền trên 8 bảng của Agent. **Thêm bảng Agent mới thì thêm vào câu `GRANT` trong `manifests/flex-agent-db/configmap.yaml`.** Redis và Ollama chưa triển khai: quản lý Agent dùng được, kết nối kênh và trò chuyện báo lỗi.
+
+Bỏ dịch vụ Agent: đưa giao diện web về tag cũ, bỏ `flex-agent-service/*` và `flex-agent-db/*` khỏi `include` của `flex-apps` (giữ trong `exclude` của `flex`), rồi `kubectl scale deployment/flex-agent-service --replicas=0`.
 
 RabbitMQ chưa triển khai trong cluster: auth vẫn khởi động và đăng nhập được, sự kiện đăng nhập nằm ở `outbox_messages` (trạng thái `Pending`) cho tới khi có broker.
 
@@ -212,15 +221,15 @@ Kiểm tra tình trạng cả bộ (chỉ đọc):
 
 ```bash
 bash scripts/cluster-info.sh                                    # deployment, pod, service
-kubectl get pods -l 'app in (flex-auth-service,flex-api-gateway,flex-microfrontend,nginx)'
+kubectl get pods -l 'app in (flex-auth-service,flex-api-gateway,flex-agent-service,flex-microfrontend,nginx)'
 kubectl describe pod -l app=<tên>                               # dịch vụ không khỏe: xem Events và trạng thái probe
 ```
 
-Dừng cả bộ (theo thứ tự từ ngoài vào trong) và bật lại (thứ tự ngược lại: auth, gateway, giao diện web, nginx); không xóa PVC `postgres-data`:
+Dừng cả bộ (theo thứ tự từ ngoài vào trong) và bật lại (thứ tự ngược lại: auth, agent, gateway, giao diện web, nginx); không xóa PVC `postgres-data`:
 
 ```bash
-for d in nginx flex-microfrontend flex-api-gateway flex-auth-service; do kubectl scale deployment/$d --replicas=0; done
-for d in flex-auth-service flex-api-gateway flex-microfrontend nginx; do kubectl scale deployment/$d --replicas=1 && kubectl rollout status deployment/$d; done
+for d in nginx flex-microfrontend flex-api-gateway flex-agent-service flex-auth-service; do kubectl scale deployment/$d --replicas=0; done
+for d in flex-auth-service flex-agent-service flex-api-gateway flex-microfrontend nginx; do kubectl scale deployment/$d --replicas=1 && kubectl rollout status deployment/$d; done
 ```
 
 Hồi phục một dịch vụ: bấm Restart trên Argo CD hoặc `kubectl rollout restart deployment/<tên>`. Quay lại bản cũ của ứng dụng: mục "Phát hành ứng dụng"; nginx thì khôi phục ConfigMap về bản trước rồi `bash restart.sh nginx`.

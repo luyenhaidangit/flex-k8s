@@ -13,7 +13,7 @@ cd "${RELEASE_ROOT:-$(dirname "${BASH_SOURCE[0]}")/../..}"
 app="${1:-}" tag="${2:-}" source="${3:-}" seq="${4:-}"
 
 case "$app" in
-  flex-auth-service | flex-api-gateway | flex-microfrontend) ;;
+  flex-auth-service | flex-api-gateway | flex-microfrontend | flex-agent-service) ;;
   *) echo "LỖI: ứng dụng không hợp lệ." >&2; exit 2 ;;
 esac
 case "$source" in
