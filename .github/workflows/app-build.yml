@@ -1,11 +1,12 @@
 name: App build
-# Workflow dùng chung cho repo ứng dụng Flex: test, build image; khi publish thì push lên Docker Hub và gọi deploy.yml.
+# Workflow dùng chung cho repo ứng dụng Flex: test, build image, kiểm tra nội dung image (khi check_image); khi publish thì push lên
+# Docker Hub và gọi deploy.yml.
 # publish=false (PR) chạy mã chưa review nên không được nhận secret nào.
 on:
   workflow_call:
     inputs:
       app:
-        description: flex-auth-service, flex-api-gateway hoặc flex-microfrontend
+        description: flex-auth-service, flex-api-gateway, flex-microfrontend hoặc flex-agent-service
         required: true
         type: string
       stack:
@@ -15,6 +16,11 @@ on:
       publish:
         description: true thì push image và gọi triển khai
         required: true
+        type: boolean
+      check_image:
+        description: true thì dừng trước khi push nếu image còn chứa giá trị nhạy cảm
+        required: false
+        default: false
         type: boolean
     secrets:
       DOCKERHUB_USERNAME:
@@ -88,16 +94,37 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Build image (push khi publish)
+      - name: Build image
         if: steps.image.outputs.exists == 'false'
         uses: docker/build-push-action@v6
         with:
           context: .
-          push: ${{ inputs.publish }}
+          # Nạp vào máy chạy để kiểm tra đúng image sẽ công bố; push ở bước riêng phía sau.
+          load: true
+          provenance: false
           tags: ${{ env.IMAGE }}:${{ steps.image.outputs.tag }}
           build-args: APP_VERSION=${{ steps.image.outputs.tag }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # Lấy script sau khi build để thư mục này không lọt vào build context. flex-k8s công khai nên không cần token riêng.
+      - name: Lấy script kiểm tra image
+        if: inputs.check_image && steps.image.outputs.exists == 'false'
+        uses: actions/checkout@v4
+        with:
+          repository: luyenhaidangit/flex-k8s
+          ref: main
+          path: .flex-k8s
+          persist-credentials: false
+      - name: Kiểm tra nội dung image
+        if: inputs.check_image && steps.image.outputs.exists == 'false'
+        env:
+          TAG: ${{ steps.image.outputs.tag }}
+        run: bash .flex-k8s/scripts/release/check-image.sh "$IMAGE:$TAG"
+      - name: Push image
+        if: inputs.publish && steps.image.outputs.exists == 'false'
+        env:
+          TAG: ${{ steps.image.outputs.tag }}
+        run: docker push "$IMAGE:$TAG"
       - name: Gọi triển khai lên dev
         if: inputs.publish
         env:

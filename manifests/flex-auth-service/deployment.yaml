@@ -69,6 +69,10 @@ spec:
             # Thiếu Secret -> Pod kẹt CreateContainerConfigError.
             - secretRef:
                 name: flex-auth-service-secret
+            # Mật khẩu tài khoản release-check (release-check-externalsecret.yaml); thiếu thì Auth vẫn chạy, chỉ không tạo tài khoản.
+            - secretRef:
+                name: flex-auth-release-check-secret
+                optional: true
           # Image đã chạy user không phải root (Dockerfile: USER $APP_UID); đây là lớp siết thêm ở runtime.
           securityContext:
             runAsNonRoot: true

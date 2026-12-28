@@ -44,6 +44,7 @@ data:
         # ClusterIP của Service cố định nên pod gateway restart không ảnh hưởng.
         # Dấu chấm cuối là bắt buộc: pod có ndots:5 và search domain của host có wildcard DNS, thiếu dấu chấm thì tên bị phân giải ra IP public.
         location /api/ {
+            client_max_body_size 4m; # ảnh đại diện Agent tới 2 MB, gửi kèm form nên body lớn hơn mặc định 1 MB
             proxy_pass http://flex-api-gateway.default.svc.cluster.local.;
             proxy_http_version 1.1;
             proxy_set_header Host $host;
