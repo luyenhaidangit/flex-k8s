@@ -25,6 +25,7 @@ data:
     REVOKE ALL ON ALL TABLES IN SCHEMA public FROM flex_agent_app;
     GRANT SELECT, INSERT, UPDATE, DELETE ON
       public.agents, public.agent_avatars, public.agent_publish_locations, public.conversation, public.message,
-      public.meta_account_connections, public.instagram_page_connections, public.facebook_page_connections
+      public.meta_account_connections, public.instagram_page_connections, public.facebook_page_connections,
+      public.guests, public.chat_conversations, public.chat_messages, public.chat_ai_requests, public.chat_ai_usage
       TO flex_agent_app;
     COMMIT;
