@@ -6,7 +6,7 @@ metadata:
   labels:
     app: flex-api-gateway
   annotations:
-    flex.io/release-seq: "2" # số thứ tự lượt phát hành từ CI; chỉ workflow deploy.yml sửa
+    flex.io/release-seq: "3" # số thứ tự lượt phát hành từ CI; chỉ workflow deploy.yml sửa
 spec:
   replicas: 1 # học/test, chưa có người dùng; tăng sau khi đo bằng kubectl top
   revisionHistoryLimit: 2 # chỉ giữ 2 ReplicaSet cũ để rollback (mặc định 10 làm rối cây Argo CD); không đặt 0 vì mất rollout undo
@@ -21,7 +21,7 @@ spec:
     spec:
       containers:
         - name: flex-api-gateway
-          image: luyenhaidangit/flex-api-gateway:sha-5bedaff25d4f # chỉ workflow deploy.yml sửa tag (sha-<12 ký tự commit>)
+          image: luyenhaidangit/flex-api-gateway:sha-0bd0e505cfda # chỉ workflow deploy.yml sửa tag (sha-<12 ký tự commit>)
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
