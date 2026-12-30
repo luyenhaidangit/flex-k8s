@@ -20,6 +20,12 @@ spec:
         app: flex-agent-service
         postgres-access: "true" # được NetworkPolicy của PostgreSQL cho phép kết nối cổng 5432
     spec:
+      # Tránh ghép search domain `bkcloud.vn` (wildcard DNS, sự cố L1) cho các domain ngoài như Redis Cloud, Meta API, AI Provider;
+      # tên nội bộ như `postgres` (0 dấu chấm < 1) vẫn ghép search domain của cụm bình thường.
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
       # Chờ role flex_agent_app đăng nhập được flex_core (CronJob flex-agent-db-access tạo và đồng bộ mật khẩu) rồi mới chạy Agent.
       initContainers:
         - name: wait-database
