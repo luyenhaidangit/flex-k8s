@@ -10,9 +10,8 @@ data:
   Serilog__MinimumLevel__Default: "Information"
   JwtSettings__Issuer: "luyenhaidangit"
   JwtSettings__Audience: "flex"
-  # Redis và Ollama chưa triển khai trong cụm (spec 000059): trỏ 127.0.0.1 để thao tác kênh và trò chuyện báo lỗi ngay,
-  # phần quản lý Agent không dùng tới. abortConnect=false để dịch vụ vẫn khởi động.
-  ConnectionStrings__Redis: "127.0.0.1:6379,abortConnect=false,connectTimeout=1000"
+  # Ollama chưa triển khai trong cụm (spec 000059): trỏ 127.0.0.1 để trò chuyện AI báo lỗi ngay;
+  # ConnectionStrings__Redis nạp từ Secret (externalsecret.yaml -> OpenBao agent-service/redis_connection_string).
   Ai__Ollama__BaseUrl: "http://127.0.0.1:11434/"
   # Địa chỉ callback phải là HTTPS tuyệt đối, dịch vụ kiểm tra khi khởi động.
   Meta__FacebookRedirectUri: "https://flex.luyenhaidangit.pro/api/channels/facebook/callback"

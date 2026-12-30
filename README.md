@@ -105,6 +105,7 @@ Nhập giá trị ở OpenBao, External Secrets Operator tự cập nhật Secre
 | `auth-service` / `release_check_password` | Auth | Chép lại sang secret `RELEASE_CHECK_PASSWORD` của `flex-k8s`. Tối thiểu 12 ký tự |
 | `agent-service` / `db_password` | Agent, **ngay khi** đã đồng bộ | CronJob đổi mật khẩu trong database trong 2 phút. Tối thiểu 12 ký tự |
 | `agent-service` / `token_encryption_key` | Agent | 64 ký tự hex (`openssl rand -hex 32`). Các kênh đã kết nối phải kết nối lại |
+| `agent-service` / `redis_connection_string` | Agent | Chuỗi kết nối `StackExchange.Redis` (tối thiểu 16 ký tự), dùng cho phiên/hạn mức Guest Chat |
 | `notification` / `smtp_username`, `smtp_password` | Không cần | Chỉ dùng khi bật email cảnh báo. Gmail cần App Password. Tối thiểu 10 ký tự |
 | `notification` / `recipient` | Không cần | Chạy lại `bash argocd/install-argocd.sh` |
 
