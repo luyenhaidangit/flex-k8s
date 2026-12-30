@@ -91,6 +91,8 @@ Kiểm thử script: `bash tests/release.test.sh`, `bash tests/auth-db-access.te
 
 ## Đổi bí mật
 
+> Mục này chỉ áp dụng cho khóa đã có trên OpenBao. Để thêm khóa mới, khai báo vào `flex-environment/mounts/openbao/secrets.list` rồi chạy job Jenkins `common/openbao-sync` trước khi điền giá trị thật ở UI OpenBao.
+
 Nhập giá trị ở OpenBao, External Secrets Operator tự cập nhật Secret trong cluster (chu kỳ 2 phút). Pod đang chạy **giữ giá trị cũ** tới khi được khởi động lại; lần cài đầu thì Pod tự chạy khi Secret xuất hiện.
 
 1. Nhập giá trị ở OpenBao (đổi nhiều khóa thì nhập hết rồi mới làm bước 3).
