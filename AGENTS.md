@@ -14,9 +14,9 @@ kubectl apply --dry-run=client -R -f manifests/   # validate tĩnh, chạy trư�
 bash restart.sh <app>                             # hạ tầng: apply manifests/<app>/ rồi rollout restart nếu cần (không tham số: mọi thư mục hạ tầng; từ chối thư mục của flex-apps)
 bash set-secret.sh <secret> KEY [KEY...]          # tạo/cập nhật Secret không do ESO quản lý
 bash tests/release.test.sh                        # test scripts/release/
-bash tests/auth-db-access.test.sh                 # test SQL quyền của auth (cần Docker)
-bash tests/agent-db-access.test.sh                # test SQL quyền của Agent (cần Docker)
-bash tests/check-image.test.sh                    # test kiểm tra image trước khi công bố (cần Docker)
+bash tests/auth-db-access.test.sh                 # test SQL quyền của auth (cần Docker trên CI/server dev, không dùng Docker Desktop local)
+bash tests/agent-db-access.test.sh                # test SQL quyền của Agent (cần Docker trên CI/server dev, không dùng Docker Desktop local)
+bash tests/check-image.test.sh                    # test kiểm tra image trước khi công bố (cần Docker trên CI/server dev, không dùng Docker Desktop local)
 bash scripts/cluster-info.sh [-A|<namespace>]     # chỉ đọc
 ```
 
