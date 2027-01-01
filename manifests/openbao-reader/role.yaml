@@ -1,0 +1,13 @@
+# Quyền tối thiểu của job common/openbao-sync trong cụm: đọc và sửa đúng Secret openbao-reader, không có create
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: openbao-reader
+  namespace: external-secrets
+  labels:
+    app: openbao-reader
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["openbao-reader"]
+    verbs: ["get", "patch"]

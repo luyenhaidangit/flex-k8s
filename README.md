@@ -52,7 +52,7 @@ Lưu ý:
 - Chính sách truy cập UI (hiện tại, mục đích học): cho phép mọi IP vào `/argocd`, chỉ có đăng nhập admin bảo vệ (Argo CD không có MFA sẵn). Rủi ro còn lại: Argo CD có quyền triển khai lên cluster.
 - Kế hoạch: sau này chỉ cấp truy cập `/argocd` cho các IP được phép (allowlist theo IP) ở Nginx Docker của `flex-environment`. Chưa thực hiện, chưa có cấu hình nào cho việc này.
 - Không mở thêm NodePort mới; NodePort `30080` hiện có vẫn cần firewall không cho Internet vào.
-- Application `flex` (nginx, postgres, jenkins-secret-sync) luôn sync tay. `flex-apps` tự đồng bộ (`automated`), `prune` và `selfHeal` tắt. ConfigMap đổi không tự restart Pod: bấm Restart trên Argo CD.
+- Application `flex` (nginx, postgres, jenkins-secret-sync, openbao-reader) luôn sync tay. `flex-apps` tự đồng bộ (`automated`), `prune` và `selfHeal` tắt. ConfigMap đổi không tự restart Pod: bấm Restart trên Argo CD.
 - Ngay sau khi áp lần đầu, `flex` báo các ứng dụng đã chuyển sang `flex-apps` là cần prune. **Không bấm Prune**: Sync `flex-apps` một lần thì trạng thái này hết.
 - **Bật email cảnh báo**: điền ba khóa `notification` ở OpenBao, đổi `replicas` của `argocd-notifications-controller` trong `argocd/install/kustomization.yaml` từ 0 thành 1, chạy lại `install-argocd.sh`. Tắt: đổi về 0 rồi chạy lại. Khi tắt không cần khóa nào; lỗi chỉ hiện trên giao diện Argo CD. Email GitHub gửi khi workflow triển khai lỗi không phụ thuộc công tắc này.
 - Đổi người nhận email (`notification` / `recipient` ở OpenBao) thì chạy lại `install-argocd.sh`: địa chỉ được gắn vào Application, không ghi vào repo công khai.
@@ -60,7 +60,7 @@ Lưu ý:
 
 ## Cập nhật nhanh sau khi sửa manifest
 
-Dùng cho hạ tầng (`nginx`, `postgres`, `jenkins-secret-sync`). Các thư mục của `flex-apps` bị script từ chối, vì áp từ bản clone cũ sẽ hạ phiên bản: đi theo mục "Phát hành ứng dụng". Sửa file trong `manifests/` rồi chạy:
+Dùng cho hạ tầng (`nginx`, `postgres`, `jenkins-secret-sync`, `openbao-reader`). Các thư mục của `flex-apps` bị script từ chối, vì áp từ bản clone cũ sẽ hạ phiên bản: đi theo mục "Phát hành ứng dụng". Sửa file trong `manifests/` rồi chạy:
 
 ```bash
 bash restart.sh nginx                # chỉ manifests/nginx/
@@ -168,7 +168,7 @@ Job Jenkins `common/k8s-secret-sync` (script `flex-environment/jenkins/k8s-secre
 - `APPLY` bật: tạo Secret nếu chưa có, hoặc chỉ vá key lệch (key khác trong Secret giữ nguyên). Chạy lại khi đã khớp thì báo "không đổi".
 - Từ chối ghi và nêu tên khóa khi còn `CHANGE_ME`, `REPLACE_ME*`, rỗng hoặc có xuống dòng; không ghi một phần.
 - Job **không** khởi động lại Pod và **không** đổi mật khẩu trong database: Pod đang chạy chỉ nhận Secret mới sau khi bạn khởi động lại, và `scripts/postgres-bootstrap.sh` là bước riêng.
-- Quyền trong cụm: ServiceAccount `jenkins-secret-sync` (`manifests/jenkins-secret-sync/`) chỉ `get/patch/update` Secret `postgres-secret` và `create` Secret trong `default` (Kubernetes không giới hạn `create` theo tên); không có quyền trên Deployment, Pod hay namespace khác.
+- Quyền trong cụm: ServiceAccount `jenkins-secret-sync` (`manifests/jenkins-secret-sync/`) chỉ `get/patch/update` Secret `postgres-secret` và `create` Secret trong `default` (Kubernetes không giới hạn `create` theo tên); không có quyền trên Deployment hay Pod. Ngoài `default`, ServiceAccount này chỉ có `get/patch` Secret `external-secrets/openbao-reader` (`manifests/openbao-reader/`, dùng cho job `common/openbao-sync`; cần namespace `external-secrets` có sẵn).
 
 Cách nhanh: trên server k3s chạy `sudo bash scripts/k3s-sync-kubeconfig.sh` trong repo `flex-environment`, script dựng kubeconfig và ghi thẳng vào OpenBao (khối lệnh dưới là bản thủ công tương đương).
 
