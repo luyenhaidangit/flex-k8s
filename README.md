@@ -207,10 +207,12 @@ Luồng: trình duyệt → nginx Docker (TLS, `flex-environment`) → NodePort 
 **Lần đầu trên một cluster:**
 
 1. PostgreSQL đã chạy, có database `flex_core` (`scripts/postgres-bootstrap.sh --flex-core`) và schema do pipeline của `flex-database` áp.
-2. Job Jenkins `common/openbao-sync` đã chạy (tạo khóa và ghi Secret `openbao-reader` vào k3s); các khóa ở mục "Đổi bí mật" đã có giá trị thật.
-3. Chạy `bash argocd/install-argocd.sh`, rồi `kubectl get externalsecret -A`: mọi dòng phải `Ready=True`.
-4. Trên GitHub, bốn repo ứng dụng có secret `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `DEPLOY_DISPATCH_TOKEN` (fine-grained token chỉ trên `flex-k8s`, quyền Actions: Read and write). Bản gốc để chép ở OpenBao: `dockerhub/username`, `dockerhub/access_token`, `github_actions/deploy_dispatch_token`; đổi token thì sửa ở đó rồi chép lại vào cả bốn repo. Repo `flex-k8s` có secret `RELEASE_CHECK_PASSWORD`.
-5. Các image đầu đã có trên Docker Hub và tag đã ghi vào manifest; bật `automated` cho `flex-apps` trong `argocd/application.yaml` rồi áp lại.
+2. Chạy `bash argocd/install-argocd.sh`. Script cài External Secrets Operator qua Application `external-secrets` và chờ Operator sẵn sàng trước khi tạo hai Application `flex` và `flex-apps`.
+3. Sync Application `flex` để tạo Secret `openbao-reader` cùng Role và RoleBinding trong namespace `external-secrets`. Có thể kiểm tra Secret đã tồn tại bằng `kubectl -n external-secrets get secret openbao-reader`. Jenkins chỉ có quyền cập nhật Secret này sau khi nó được tạo.
+4. Cấu hình credential `k3s-secret-sync-kubeconfig` theo mục [Đồng bộ Secret postgres từ OpenBao](#đồng-bộ-secret-postgres-từ-openbao), rồi chạy job Jenkins `common/openbao-sync` để tạo các khóa còn thiếu trong OpenBao và ghi token vào `openbao-reader`. Kiểm tra log job xác nhận Secret đã được ghi hoặc token đã trùng. Điền giá trị thật cho các khóa cần dùng theo mục [Đổi bí mật](#đổi-bí-mật).
+5. Chạy `kubectl get externalsecret -A`. Xác nhận các `ExternalSecret` của `flex-apps` đã xuất hiện và đều có `Ready=True`. Nếu bật email cảnh báo, chạy lại `bash argocd/install-argocd.sh` sau khi các khóa `notification` đã sẵn sàng để script gắn người nhận.
+6. Trên GitHub, bốn repo ứng dụng có secret `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `DEPLOY_DISPATCH_TOKEN` (fine-grained token chỉ trên `flex-k8s`, quyền Actions: Read and write). Bản gốc để chép ở OpenBao: `dockerhub/username`, `dockerhub/access_token`, `github_actions/deploy_dispatch_token`; đổi token thì sửa ở đó rồi chép lại vào cả bốn repo. Repo `flex-k8s` có secret `RELEASE_CHECK_PASSWORD`.
+7. Các image đầu đã có trên Docker Hub và tag đã ghi vào manifest; bật `automated` cho `flex-apps` trong `argocd/application.yaml` rồi áp lại.
 
 `manifests/flex-auth-db/` có CronJob 2 phút một lần tạo role `flex_auth_app`, đồng bộ mật khẩu và quyền. Pod auth chờ đăng nhập được database rồi mới khởi động. Tên admin đầu tiên (`BootstrapAdmin__UserName`, `BootstrapAdmin__Email`) nằm trong `manifests/flex-auth-service/configmap.yaml`. Auth tạo admin khi khởi động nếu chưa có người dùng nào thuộc vai trò `Admin`; chạy lại không tạo trùng và không ghi đè mật khẩu.
 
